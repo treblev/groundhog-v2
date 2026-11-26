@@ -1,0 +1,14 @@
+{
+  "id": "groundhog-request-trace",
+  "name": "Groundhog request trace",
+  "description": "Private JSONL request traces and content-free lifecycle summaries in Gateway logs.",
+  "activation": { "onStartup": true, "onConfigPaths": ["plugins.entries.groundhog-request-trace"] },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "logDir": { "type": "string" },
+      "retentionDays": { "type": "integer", "minimum": 1 }
+    }
+  }
+}

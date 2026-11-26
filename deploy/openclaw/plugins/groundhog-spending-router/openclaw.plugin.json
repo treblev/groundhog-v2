@@ -1,0 +1,21 @@
+{
+  "id": "groundhog-spending-router",
+  "name": "Groundhog spending router",
+  "description": "Durably queues Wallet and bank transaction screenshots captioned with /expense.",
+  "activation": {
+    "onStartup": true,
+    "onConfigPaths": ["plugins.entries.groundhog-spending-router"]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "appDir": {"type": "string"},
+      "python": {"type": "string"},
+      "mediaRoot": {"type": "string"},
+      "mediaStatePath": {"type": "string"},
+      "dbPath": {"type": "string"},
+      "spoolDir": {"type": "string"}
+    }
+  }
+}
