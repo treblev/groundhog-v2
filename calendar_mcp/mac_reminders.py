@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 from zoneinfo import ZoneInfo
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from integrations.icloud_calendar import CalendarError, _instant, read_window
@@ -58,12 +59,15 @@ def read_reminders(command, *, start, end, timezone, limit=100, list_ids=()):
 
 
 def create_server(command, list_ids=()):
-    server = FastMCP("groundhog-apple-reminders", log_level="ERROR")
+    server = MCPServer("groundhog-apple-reminders", log_level="ERROR")
 
-    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True))
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=True))
     def apple_reminders_agenda(start: str, end: str, timezone: str, limit: int = 100) -> dict:
         """Read current unfinished Apple Reminders due within an offset-aware window. Dates use the supplied timezone; exclusive end; max 93 days. Undated/outside-window tasks excluded. Read-only. Errors mean unavailable, never empty."""
-        return read_reminders(command, start=start, end=end, timezone=timezone, limit=limit, list_ids=list_ids)
+        try:
+            return read_reminders(command, start=start, end=end, timezone=timezone, limit=limit, list_ids=list_ids)
+        except CalendarError as error:
+            raise ToolError(str(error)) from None
 
     return server
 

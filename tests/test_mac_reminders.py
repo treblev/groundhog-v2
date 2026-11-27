@@ -9,7 +9,7 @@ try:
     from calendar_mcp.mac_reminders import read_reminders, create_server
     from calendar_mcp.reminder_node import NodeReminderReader
     from integrations.icloud_calendar import CalendarError
-    from mcp.shared.memory import create_connected_server_and_client_session
+    from mcp import Client
 except ImportError:
     create_server = None
 
@@ -62,11 +62,25 @@ class MacReminderTests(unittest.TestCase):
 
 @unittest.skipIf(create_server is None, "Install requirements-calendar.txt")
 class MacReminderProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_agenda_text_result_is_readable_by_the_node_relay(self):
+        expected = {
+            "status": "ok", "reminders": [], "timezone": "America/Phoenix",
+            "window": {**WINDOW, "end_exclusive": True},
+        }
+        with patch("calendar_mcp.mac_reminders.read_reminders", return_value=expected):
+            async with Client(create_server("/approved/remindctl"), mode="legacy") as session:
+                result = await session.call_tool("apple_reminders_agenda", {**WINDOW, "timezone": "America/Phoenix"})
+        response = {"ok": True, "payload": result.model_dump(by_alias=True, exclude_none=True)}
+        reader = NodeReminderReader(CONFIG, "America/Phoenix")
+        with patch("calendar_mcp.reminder_node.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=json.dumps(response))):
+            self.assertEqual(reader(**WINDOW, limit=100), expected)
+
     async def test_only_read_tool_is_exposed_and_permission_errors_remain_errors(self):
-        async with create_connected_server_and_client_session(create_server("/approved/remindctl")) as session:
+        async with Client(create_server("/approved/remindctl"), mode="legacy") as session:
             catalog = await session.list_tools()
             self.assertEqual([t.name for t in catalog.tools], ["apple_reminders_agenda"])
-            self.assertTrue(catalog.tools[0].annotations.readOnlyHint)
+            self.assertTrue(catalog.tools[0].annotations.read_only_hint)
             with patch("calendar_mcp.mac_reminders.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout="")):
                 result = await session.call_tool("apple_reminders_agenda", {**WINDOW, "timezone": "America/Phoenix"})
-            self.assertTrue(result.isError)
+            self.assertTrue(result.is_error)
+            self.assertIn("Check macOS Reminders permission", result.content[0].text)

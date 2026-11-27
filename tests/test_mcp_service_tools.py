@@ -1,5 +1,6 @@
 import json
 import asyncio
+import os
 import sys
 import tempfile
 import unittest
@@ -9,12 +10,39 @@ from pathlib import Path
 from unittest.mock import patch
 
 import duckdb
+from mcp import Client, StdioServerParameters
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agent import events, outbox, runs
 from ingestion import schema
 from mcp_server import server
+
+
+class McpStdioTests(unittest.IsolatedAsyncioTestCase):
+    async def test_legacy_and_modern_clients_get_the_same_tool_contract(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            db_path = Path(temporary) / "groundhog.duckdb"
+            schema.init_db(db_path)
+            params = StdioServerParameters(
+                command=sys.executable,
+                args=["-m", "mcp_server.server"],
+                cwd=Path(__file__).resolve().parent.parent,
+                env={**os.environ, "GROUNDHOG_DB_PATH": str(db_path)},
+            )
+            catalogs = []
+            for mode in ("legacy", "2026-07-28"):
+                with self.subTest(mode=mode):
+                    async with Client(params, mode=mode, read_timeout_seconds=10) as client:
+                        catalog = await client.list_tools()
+                        catalogs.append(catalog.tools)
+                        result = await client.call_tool("run_sql", {"query": "SELECT 42 AS result"})
+                        self.assertFalse(result.is_error)
+                        self.assertIn("42", result.content[0].text)
+                        invalid = await client.call_tool("run_sql", {})
+                        self.assertTrue(invalid.is_error)
+                        self.assertIn("'query' is a required property", invalid.content[0].text)
+            self.assertEqual(catalogs[0], catalogs[1])
 
 
 class McpServiceToolTests(unittest.TestCase):
@@ -187,7 +215,7 @@ class McpServiceToolTests(unittest.TestCase):
     def test_summary_domain_is_advertised_and_dispatches_to_canonical_rows(self):
         tools = asyncio.run(server.list_tools())
         search_tool = next(tool for tool in tools if tool.name == "search_documents")
-        self.assertIn("summary", search_tool.inputSchema["properties"]["domain"]["enum"])
+        self.assertIn("summary", search_tool.input_schema["properties"]["domain"]["enum"])
         self.con.execute(
             "INSERT INTO derived_artifacts (id, artifact_type, period_start, period_end, content, model) VALUES ('review-1', 'weekly_review', '2026-07-19', '2026-07-25', 'Sleep improved this week', 'test')"
         )
