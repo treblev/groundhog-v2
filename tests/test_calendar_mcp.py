@@ -1,5 +1,6 @@
 """Calendar service, protocol, and credential tests with synthetic data only."""
 
+import asyncio
 import io
 import json
 import os
@@ -20,7 +21,9 @@ try:
     from calendar_mcp.service import CalendarService, event_id
     from calendar_mcp.settings import CalendarConfig, Settings
     from integrations.icloud_calendar import CalendarError
-    from mcp import Client, types
+    from mcp import Client, ClientSession, types
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+    from mcp.shared.exceptions import MCPError
     from langgraph_client.calendar import connect_calendar, terminal_calendar_approval
 except ImportError:
     create_server = None
@@ -352,3 +355,213 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(tools), 9)
             self.assertIn("America/Phoenix", instructions)
             self.assertTrue(all(tool.name.startswith("calendar_") for tool in tools))
+
+
+@unittest.skipIf(create_server is None, "Install requirements-calendar.txt")
+class CalendarStdioApprovalTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.create_args = {
+            "calendar_id": "personal", "request_id": "a5d74bac-39e8-4543-b335-257a148d3803",
+            "summary": "Synthetic event", "start": "2026-11-02T09:00:00-07:00",
+            "end": "2026-11-02T10:00:00-07:00", "all_day": False,
+        }
+
+    @asynccontextmanager
+    async def session(self, *, modern=True, timeout=120, callback=None, accepts_prompts=True):
+        async def unused_callback(*_):
+            self.fail("The server sent a reverse request on the modern connection")
+
+        parameters = StdioServerParameters(
+            command=sys.executable, args=["-c", _APPROVAL_TEST_SERVER, str(self.root), str(timeout)],
+            cwd=str(Path(__file__).resolve().parent.parent),
+        )
+        async with stdio_client(parameters) as (read, write):
+            async with ClientSession(
+                read, write, read_timeout_seconds=10,
+                elicitation_callback=(callback or unused_callback) if accepts_prompts else None,
+            ) as client:
+                if modern:
+                    self.assertIn("2026-07-28", (await client.discover()).supported_versions)
+                else:
+                    self.assertLess((await client.initialize()).protocol_version, "2026-07-28")
+                yield client
+
+    def writes(self):
+        path = self.root / "writes.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def response(self, result):
+        self.assertFalse(result.is_error, result.content)
+        return json.loads(result.content[0].text)
+
+    async def test_legacy_stdio_approval_still_uses_the_callback(self):
+        async def accept(_context, params):
+            self.assertIn("Synthetic event", params.message)
+            self.assertEqual(params.requested_schema["properties"], {})
+            return types.ElicitResult(action="accept", content={})
+
+        async with self.session(modern=False, callback=accept) as client:
+            result = await client.call_tool("calendar_create_event", self.create_args)
+        self.assertEqual(self.response(result)["status"], "ok")
+        self.assertEqual([row["operation"] for row in self.writes()], ["create"])
+
+    async def test_modern_create_update_and_delete_use_the_same_preview_and_audit_id(self):
+        target = {"calendar_id": "personal", "event_id": event_id(URL + "event.ics"), "etag": '"v1"'}
+        async with self.session() as client:
+            for action, args, preview_field, expected in (
+                ("create", self.create_args, "changes", "Synthetic event"),
+                ("update", {**target, "summary": "Renamed"}, "changes", "Renamed"),
+                ("delete", target, "event", "Original"),
+            ):
+                name = f"calendar_{action}_event"
+                pending = await client.call_tool(name, args, allow_input_required=True)
+                self.assertIsInstance(pending, types.InputRequiredResult)
+                key, prompt = next(iter(pending.input_requests.items()))
+                self.assertEqual(prompt.params.requested_schema["properties"], {})
+                preview = json.loads(prompt.params.message.split(". ", 2)[2])
+                self.assertEqual(preview["operation"], name)
+                self.assertEqual(preview["calendar_id"], "personal")
+                self.assertEqual(preview[preview_field]["summary"], expected)
+                result = await client.call_tool(
+                    name, args, request_state=pending.request_state,
+                    input_responses={key: types.ElicitResult(action="accept", content={})},
+                )
+                self.assertEqual(self.response(result)["status"], "ok")
+        records = self.writes()
+        self.assertEqual([row["operation"] for row in records], ["create", "update", "delete"])
+        self.assertEqual(records[1]["arguments"]["summary"], "Renamed")
+        audit = [json.loads(line) for line in (self.root / "audit.jsonl").read_text().splitlines()]
+        self.assertEqual([row["outcome"] for row in audit], ["requested", "approved", "succeeded"] * 3)
+        for index in range(0, len(audit), 3):
+            self.assertEqual(len({row["request_id"] for row in audit[index:index + 3]}), 1)
+
+    async def test_modern_approval_rejects_missing_declined_cancelled_and_malformed_answers(self):
+        tool = "calendar_create_event"
+        async with self.session(accepts_prompts=False) as client:
+            result = await client.call_tool(tool, self.create_args)
+            self.assertEqual(self.response(result)["status"], "approval_required")
+        async with self.session() as client:
+            for answer, expected in (
+                (None, "approval_required"), (types.ElicitResult(action="decline"), "declined"),
+                (types.ElicitResult(action="cancel"), "declined"),
+                (types.ElicitResult(action="accept", content={"approved": True}), "approval_required"),
+            ):
+                with self.subTest(answer=answer):
+                    pending = await client.call_tool(tool, self.create_args, allow_input_required=True)
+                    key = next(iter(pending.input_requests))
+                    result = await client.call_tool(
+                        tool, self.create_args, request_state=pending.request_state,
+                        input_responses={key: answer} if answer is not None else None,
+                    )
+                    self.assertEqual(self.response(result)["status"], expected)
+                    replay = await client.call_tool(
+                        tool, self.create_args, request_state=pending.request_state,
+                        input_responses={key: types.ElicitResult(action="accept", content={})},
+                    )
+                    self.assertEqual(self.response(replay)["status"], "approval_required")
+        self.assertEqual(self.writes(), [])
+
+    async def test_modern_approval_binds_arguments_and_concurrent_replays_can_only_write_once(self):
+        tool = "calendar_create_event"
+        async with self.session() as client:
+            pending = await client.call_tool(tool, self.create_args, allow_input_required=True)
+            responses = {next(iter(pending.input_requests)): types.ElicitResult(action="accept", content={})}
+            with self.assertRaises(MCPError):
+                await client.call_tool(tool, {**self.create_args, "summary": "Different event"},
+                                       request_state=pending.request_state, input_responses=responses)
+            unsolicited = await client.call_tool(tool, self.create_args, input_responses=responses)
+            self.assertEqual(self.response(unsolicited)["status"], "approval_required")
+            self.assertEqual(self.writes(), [])
+            results = await asyncio.gather(*(
+                client.call_tool(tool, self.create_args, request_state=pending.request_state, input_responses=responses)
+                for _ in range(2)
+            ))
+            self.assertCountEqual([self.response(result)["status"] for result in results],
+                                  ["ok", "approval_required"])
+        self.assertEqual(len(self.writes()), 1)
+
+    async def test_modern_expired_approval_cannot_write(self):
+        async with self.session(timeout=0.05) as client:
+            pending = await client.call_tool("calendar_create_event", self.create_args, allow_input_required=True)
+            await asyncio.sleep(0.1)
+            with self.assertRaises(MCPError):
+                await client.call_tool(
+                    "calendar_create_event", self.create_args, request_state=pending.request_state,
+                    input_responses={next(iter(pending.input_requests)): types.ElicitResult(action="accept", content={})},
+                )
+        self.assertEqual(self.writes(), [])
+
+    async def test_modern_update_rechecks_etag_after_human_approval(self):
+        args = {"calendar_id": "personal", "event_id": event_id(URL + "event.ics"),
+                "etag": '"v1"', "summary": "Renamed"}
+        async with self.session() as client:
+            pending = await client.call_tool("calendar_update_event", args, allow_input_required=True)
+            (self.root / "etag").write_text('"v2"')
+            result = await client.call_tool(
+                "calendar_update_event", args, request_state=pending.request_state,
+                input_responses={next(iter(pending.input_requests)): types.ElicitResult(action="accept", content={})},
+            )
+            self.assertIn("ETag", self.response(result)["message"])
+        self.assertEqual(self.writes(), [])
+
+
+_APPROVAL_TEST_SERVER = """
+import json
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from icalendar import Calendar, Event
+
+from calendar_mcp import server
+from calendar_mcp.service import CalendarService
+from integrations.icloud_calendar import ICloudCalendar, event_fields
+from tests.test_calendar_mcp import URL, event, settings_for
+
+root = Path(sys.argv[1])
+server.APPROVAL_TIMEOUT_SECONDS = float(sys.argv[2])
+
+def load(_calendar, _url):
+    held_event = Event()
+    held_event.add("UID", "synthetic-uid")
+    for name, value in event_fields(event()).items():
+        held_event.add(name, value)
+    calendar = Calendar()
+    calendar.add_component(held_event)
+    tag = (root / "etag").read_text() if (root / "etag").exists() else '"v1"'
+    return SimpleNamespace(get_icalendar_instance=lambda: calendar, url=URL + "event.ics",
+                           props={"{DAV:}getetag": tag})
+
+def record_write(operation, arguments):
+    with (root / "writes.jsonl").open("a") as stream:
+        stream.write(json.dumps({"operation": operation, "arguments": arguments}) + "\\n")
+    return {}
+
+settings = settings_for(root)
+provider = Mock()
+provider.supported_components.return_value = ["VEVENT"]
+provider.get_event.return_value = {"event": event()}
+provider.create_event.side_effect = lambda **args: record_write("create", args)
+provider.update_event.side_effect = lambda **args: record_write("update", args)
+provider.delete_event.side_effect = lambda **args: record_write("delete", args)
+
+@contextmanager
+def factory(_):
+    if (root / "etag").exists():
+        dav = Mock()
+        adapter = ICloudCalendar(dav, calendar_urls=[URL], writable_calendar_urls=[URL],
+                                 display_timezone=settings.timezone)
+        adapter._calendar = lambda *_, **__: object()
+        adapter._load = load
+        dav.put.side_effect = lambda *_, **__: record_write("update", {})
+        yield adapter
+    else:
+        yield provider
+
+server.create_server(service=CalendarService(settings, provider_factory=factory)).run()
+"""
