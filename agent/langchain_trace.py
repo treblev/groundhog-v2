@@ -6,6 +6,7 @@ from uuid import UUID
 
 from langchain_core.callbacks import AsyncCallbackHandler
 
+from agent.ask_progress import ASK_STAGE_METADATA, AskProgress, AskStage
 from agent.request_trace import current_trace
 
 
@@ -50,9 +51,10 @@ def _response_metrics(response: Any) -> dict[str, int]:
 class GroundhogTraceCallback(AsyncCallbackHandler):
     """Record one completed JSONL span for each LangChain LLM or tool run."""
 
-    def __init__(self):
+    def __init__(self, progress: AskProgress | None = None):
         self._llm: dict[UUID, dict[str, Any]] = {}
         self._tools: dict[UUID, dict[str, Any]] = {}
+        self._progress = progress
 
     async def on_llm_start(
         self, serialized, prompts, *, run_id, parent_run_id=None, metadata=None, **kwargs
@@ -67,6 +69,9 @@ class GroundhogTraceCallback(AsyncCallbackHandler):
     async def on_chat_model_start(
         self, serialized, messages, *, run_id, parent_run_id=None, metadata=None, **kwargs
     ):
+        if self._progress is not None:
+            stage = (metadata or {}).get(ASK_STAGE_METADATA)
+            self._progress.update(AskStage.REVIEWING if stage == AskStage.REVIEWING else AskStage.DRAFTING)
         self._llm.setdefault(run_id, {
             "started_at": datetime.now(timezone.utc),
             "monotonic_started": time.monotonic(),
@@ -119,6 +124,8 @@ class GroundhogTraceCallback(AsyncCallbackHandler):
         inputs=None,
         **kwargs,
     ):
+        if self._progress is not None:
+            self._progress.update(AskStage.RETRIEVING)
         self._tools[run_id] = {
             "started_at": datetime.now(timezone.utc),
             "monotonic_started": time.monotonic(),

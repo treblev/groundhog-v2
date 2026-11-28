@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from collections.abc import Callable
 from contextlib import AsyncExitStack
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -36,6 +37,7 @@ from config.settings import (
     OLLAMA_SQL_MODEL,
     load_watchlist,
 )
+from agent.ask_progress import ASK_STAGE_METADATA, AskProgress, AskStage, print_ask_progress
 from agent.langchain_trace import GroundhogTraceCallback
 from agent.request_trace import RequestTrace, record_tool_call, use_trace
 from langgraph_client.routing import (
@@ -827,7 +829,10 @@ async def _review_answer(
     try:
         if callback:
             response = await reviewer_model.ainvoke(
-                messages, config={"callbacks": [callback]}
+                messages, config={
+                    "callbacks": [callback],
+                    "metadata": {ASK_STAGE_METADATA: AskStage.REVIEWING},
+                },
             )
         else:
             response = await reviewer_model.ainvoke(messages)
@@ -983,6 +988,8 @@ async def ask_question(
     metrics_out: dict | None = None,
     calendar_config: str | Path | None = None,
     calendar_elicitation_callback=None,
+    *,
+    on_progress: Callable[[AskStage], None] | None = None,
 ) -> str:
     """Answer one user question through the guarded local Groundhog agent."""
     question = question.strip()
@@ -994,11 +1001,14 @@ async def ask_question(
         operation="ask",
         source=os.environ.get("GROUNDHOG_REQUEST_SOURCE", "groundhog_cli"),
     ).start(question=question, routing_enabled=enabled)
-    callback = GroundhogTraceCallback()
+    progress = AskProgress(on_progress) if on_progress is not None else None
+    callback = GroundhogTraceCallback(progress)
     route_id = "legacy_disabled" if not enabled else "fallback"
     fallback_reason = None
     with use_trace(trace):
         try:
+            if progress is not None:
+                progress.update(AskStage.RETRIEVING)
             params = StdioServerParameters(
                 command=sys.executable,
                 args=[SERVER_SCRIPT],
@@ -1012,8 +1022,13 @@ async def ask_question(
                         calendar_kwargs = {}
                         calendar_path = configured_calendar_path(calendar_config)
                         if calendar_path:
+                            approval = calendar_elicitation_callback
+                            if progress is not None and calendar_elicitation_callback is not None:
+                                async def approval(context, parameters):
+                                    progress.update(None)
+                                    return await calendar_elicitation_callback(context, parameters)
                             calendar_tools, calendar_instructions = await connect_calendar(
-                                stack, calendar_path, elicitation_callback=calendar_elicitation_callback)
+                                stack, calendar_path, elicitation_callback=approval)
                             calendar_kwargs = dict(calendar_tools=calendar_tools, calendar_instructions=calendar_instructions)
                         if not enabled:
                             answer = await _ask_legacy(session, question, callback, **calendar_kwargs)
@@ -1049,6 +1064,9 @@ async def ask_question(
                     "trace_summary": trace.summary(),
                 })
             raise
+        finally:
+            if progress is not None:
+                progress.close()
         trace.end(
             "passed",
             final_response=answer,
@@ -1084,7 +1102,11 @@ async def run():
             break
 
         try:
-            answer = await ask_question(question, calendar_elicitation_callback=terminal_calendar_approval)
+            answer = await ask_question(
+                question,
+                calendar_elicitation_callback=terminal_calendar_approval,
+                on_progress=print_ask_progress if sys.stderr.isatty() else None,
+            )
         except Exception as error:
             print(f"Agent error: {error}\n")
         else:
