@@ -20,9 +20,7 @@ try:
     from calendar_mcp.service import CalendarService, event_id
     from calendar_mcp.settings import CalendarConfig, Settings
     from integrations.icloud_calendar import CalendarError
-    from mcp import ClientSession, types
-    from mcp.client.stdio import StdioServerParameters, stdio_client
-    from mcp.shared.memory import create_connected_server_and_client_session
+    from mcp import Client, types
     from langgraph_client.calendar import connect_calendar, terminal_calendar_approval
 except ImportError:
     create_server = None
@@ -200,26 +198,26 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
                           "summary": "Synthetic event", "start": "2026-11-02T09:00:00-07:00", "end": "2026-11-02T10:00:00-07:00", "all_day": False}
 
     async def test_catalog_is_provider_neutral_and_approval_is_not_a_model_argument(self):
-        async with create_connected_server_and_client_session(self.server) as session:
+        async with Client(self.server, mode="legacy") as session:
             catalog = await session.list_tools()
         self.assertEqual(len(catalog.tools), 9)
         for name in ("calendar_agenda", "calendar_reminders"):
             tool = next(tool for tool in catalog.tools if tool.name == name)
-            self.assertTrue(tool.annotations.readOnlyHint)
+            self.assertTrue(tool.annotations.read_only_hint)
         self.assertTrue(all(tool.name.startswith("calendar_") for tool in catalog.tools))
         for tool in catalog.tools:
-            self.assertNotIn("approved", tool.inputSchema.get("properties", {}))
-            self.assertNotIn("ctx", tool.inputSchema.get("properties", {}))
-        self.assertTrue(next(t for t in catalog.tools if t.name == "calendar_delete_event").annotations.destructiveHint)
+            self.assertNotIn("approved", tool.input_schema.get("properties", {}))
+            self.assertNotIn("ctx", tool.input_schema.get("properties", {}))
+        self.assertTrue(next(t for t in catalog.tools if t.name == "calendar_delete_event").annotations.destructive_hint)
 
     async def test_human_approval_reaches_write_and_is_audited(self):
         requests = []
         async def approve(_context, params):
             requests.append(params.message)
-            self.assertEqual(params.requestedSchema["properties"], {})
+            self.assertEqual(params.requested_schema["properties"], {})
             self.assertNotIn("\n", params.message)
             return types.ElicitResult(action="accept", content={})
-        async with create_connected_server_and_client_session(self.server, elicitation_callback=approve) as session:
+        async with Client(self.server, mode="legacy", elicitation_callback=approve) as session:
             result = await session.call_tool("calendar_create_event", self.arguments)
         self.assertEqual(json.loads(result.content[0].text)["status"], "ok")
         self.assertIn("Synthetic event", requests[0])
@@ -230,7 +228,7 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_agenda_and_reminder_reads_reach_service_without_approval(self):
         self.service.read.return_value = {"reminders_checked": True, "reminder_count": 1}
         window = {"start": "2026-11-03T00:00:00-07:00", "end": "2026-11-04T00:00:00-07:00"}
-        async with create_connected_server_and_client_session(self.server) as session:
+        async with Client(self.server, mode="legacy") as session:
             agenda = await session.call_tool("calendar_agenda", window)
             self.assertEqual(json.loads(agenda.content[0].text)["reminder_count"], 1)
             self.service.read.assert_called_with("calendar_agenda", {**window, "calendar_ids": None, "limit": 100})
@@ -241,7 +239,7 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_reminder_read_is_an_error_not_an_empty_agenda(self):
         self.service.read.side_effect = CalendarError("Reminder access unavailable")
-        async with create_connected_server_and_client_session(self.server) as session:
+        async with Client(self.server, mode="legacy") as session:
             result = await session.call_tool("calendar_agenda", {
                 "start": "2026-11-03T00:00:00-07:00", "end": "2026-11-04T00:00:00-07:00"})
         data = json.loads(result.content[0].text)
@@ -251,7 +249,7 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_unrenderable_confirmation_never_reaches_approval_or_write(self):
         self.service.preview.return_value = ({"description": "x" * 4000}, {"frozen": "payload"})
         approval = AsyncMock()
-        async with create_connected_server_and_client_session(self.server, elicitation_callback=approval) as session:
+        async with Client(self.server, mode="legacy", elicitation_callback=approval) as session:
             result = await session.call_tool("calendar_create_event", self.arguments)
         self.assertEqual(json.loads(result.content[0].text)["status"], "error")
         approval.assert_not_awaited()
@@ -261,10 +259,10 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
         for action, content in (("decline", None), ("cancel", None)):
             async def reject(_context, _params):
                 return types.ElicitResult(action=action, content=content)
-            async with create_connected_server_and_client_session(self.server, elicitation_callback=reject) as session:
+            async with Client(self.server, mode="legacy", elicitation_callback=reject) as session:
                 result = await session.call_tool("calendar_create_event", self.arguments)
                 self.assertEqual(json.loads(result.content[0].text)["status"], "declined")
-        async with create_connected_server_and_client_session(self.server) as session:
+        async with Client(self.server, mode="legacy") as session:
             result = await session.call_tool("calendar_create_event", self.arguments)
             self.assertEqual(json.loads(result.content[0].text)["status"], "approval_required")
         self.service.write.assert_not_called()
@@ -272,7 +270,7 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_extra_approval_fields_are_not_accepted_as_empty_form_confirmation(self):
         async def malformed(_context, _params):
             return types.ElicitResult(action="accept", content={"approved": False})
-        async with create_connected_server_and_client_session(self.server, elicitation_callback=malformed) as session:
+        async with Client(self.server, mode="legacy", elicitation_callback=malformed) as session:
             result = await session.call_tool("calendar_create_event", self.arguments)
         self.assertEqual(json.loads(result.content[0].text)["status"], "approval_required")
         self.service.write.assert_not_called()
@@ -280,7 +278,7 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_unavailable_audit_storage_prevents_write(self):
         self.service.audit = Mock()
         self.service.audit.append.side_effect = OSError("private audit unavailable")
-        async with create_connected_server_and_client_session(self.server) as session:
+        async with Client(self.server, mode="legacy") as session:
             result = await session.call_tool("calendar_create_event", self.arguments)
         self.assertEqual(json.loads(result.content[0].text)["status"], "error")
         self.service.preview.assert_not_called()
@@ -290,7 +288,7 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
         async def approve(_context, _params):
             return types.ElicitResult(action="accept", content={})
         self.service.write.side_effect = TimeoutError("must-not-leak-private-host")
-        async with create_connected_server_and_client_session(self.server, elicitation_callback=approve) as session:
+        async with Client(self.server, mode="legacy", elicitation_callback=approve) as session:
             result = await session.call_tool("calendar_create_event", self.arguments)
         text = result.content[0].text
         self.assertEqual(json.loads(text)["status"], "uncertain")
@@ -298,11 +296,11 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_noninteractive_terminal_cannot_approve(self):
         with patch("langgraph_client.calendar.sys.stdin", io.StringIO("yes\n")):
-            result = await terminal_calendar_approval(None, SimpleNamespace(mode="form", requestedSchema={"properties": {"approved": {}}}))
+            result = await terminal_calendar_approval(None, SimpleNamespace(mode="form", requested_schema={"properties": {"approved": {}}}))
         self.assertEqual(result.action, "decline")
 
     async def test_terminal_approval_requires_an_actual_affirmative_human_reply(self):
-        parameters = SimpleNamespace(mode="form", requestedSchema={"properties": {}},
+        parameters = SimpleNamespace(mode="form", requested_schema={"properties": {}},
                                      message="Approve synthetic event at 9 AM?")
         for reply, action in (("yes\n", "accept"), ("\n", "decline"), ("no\n", "decline")):
             terminal = SimpleNamespace(isatty=lambda: True, readline=lambda: reply)

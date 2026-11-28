@@ -1,5 +1,5 @@
 # Optional dependencies for the standalone calendar MCP server.
-mcp==1.27.1
+mcp==2.3.0
 cryptography==48.0.0
 pydantic==2.13.4
 anyio==4.13.0

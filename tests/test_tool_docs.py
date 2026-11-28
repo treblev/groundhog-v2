@@ -94,7 +94,7 @@ class ToolDocumentationTests(unittest.TestCase):
 
             documented_schema_arguments = {
                 name: schema["description"]
-                for name, schema in tool.inputSchema["properties"].items()
+                for name, schema in tool.input_schema["properties"].items()
                 if "description" in schema
             }
             self.assertEqual(

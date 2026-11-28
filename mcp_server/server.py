@@ -8,10 +8,18 @@ import json
 from decimal import Decimal
 
 import duckdb
+import jsonschema
 from config.database import connect as connect_db
-from mcp.server import Server
+from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
-from mcp.types import TextContent, Tool
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+    TextContent,
+    Tool,
+)
 
 from agent.stock_tools import STOCK_TOOL_SCHEMAS, dispatch_stock_tool, documented_schema
 from agent.activity_progress import activity_progress
@@ -67,16 +75,12 @@ def _argument_description(tool_name: str, argument_name: str) -> str:
         ) from error
 
 
-server = Server("groundhog")
-
-
-@server.list_tools()
-async def list_tools() -> list[Tool]:
+def _build_tools() -> list[Tool]:
     return [
         Tool(
             name="run_sql",
             description=_description("run_sql"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"query": {"type": "string", "description": _argument_description("run_sql", "query")}},
                 "required": ["query"],
@@ -85,7 +89,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_latest_price",
             description=_description("get_latest_price"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"ticker": {"type": "string", "description": _argument_description("get_latest_price", "ticker")}},
                 "required": ["ticker"],
@@ -94,12 +98,12 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_stock_symbols",
             description=_description("get_stock_symbols"),
-            inputSchema={"type": "object", "properties": {}, "required": []},
+            input_schema={"type": "object", "properties": {}, "required": []},
         ),
         Tool(
             name="query_stock_notes",
             description=_description("query_stock_notes"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "tickers": {"type": "array", "items": {"type": "string"}},
@@ -116,14 +120,14 @@ async def list_tools() -> list[Tool]:
         *[
             Tool(
                 name=name, description=_description(name),
-                inputSchema=documented_schema(name, _TOOL_DOCUMENTATION[name].arguments),
+                input_schema=documented_schema(name, _TOOL_DOCUMENTATION[name].arguments),
             )
             for name in STOCK_TOOL_SCHEMAS
         ],
         Tool(
             name="get_recent_activities",
             description=_description("get_recent_activities"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"limit": {"type": "integer", "description": _argument_description("get_recent_activities", "limit")}},
                 "required": [],
@@ -132,12 +136,12 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_activity_summary",
             description=_description("get_activity_summary"),
-            inputSchema={"type": "object", "properties": {"start_date": {"type": "string"}, "end_date": {"type": "string"}}, "required": []},
+            input_schema={"type": "object", "properties": {"start_date": {"type": "string"}, "end_date": {"type": "string"}}, "required": []},
         ),
         Tool(
             name="get_activity_progress",
             description=_description("get_activity_progress"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "period_kind": {
@@ -165,17 +169,17 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_sleep_summary",
             description=_description("get_sleep_summary"),
-            inputSchema={"type": "object", "properties": {"start_date": {"type": "string"}, "end_date": {"type": "string"}}, "required": []},
+            input_schema={"type": "object", "properties": {"start_date": {"type": "string"}, "end_date": {"type": "string"}}, "required": []},
         ),
         Tool(
             name="get_workout_for_date",
             description=_description("get_workout_for_date"),
-            inputSchema={"type": "object", "properties": {"date": {"type": "string"}}, "required": ["date"]},
+            input_schema={"type": "object", "properties": {"date": {"type": "string"}}, "required": ["date"]},
         ),
         Tool(
             name="search_documents",
             description=_description("search_documents"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": _argument_description("search_documents", "query")},
@@ -196,17 +200,17 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_data_freshness",
             description=_description("get_data_freshness"),
-            inputSchema={"type": "object", "properties": {}, "required": []},
+            input_schema={"type": "object", "properties": {}, "required": []},
         ),
         Tool(
             name="get_market_summary",
             description=_description("get_market_summary"),
-            inputSchema={"type": "object", "properties": {}, "required": []},
+            input_schema={"type": "object", "properties": {}, "required": []},
         ),
         Tool(
             name="get_health_summary",
             description=_description("get_health_summary"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"date": {"type": "string", "description": _argument_description("get_health_summary", "date")}},
                 "required": ["date"],
@@ -215,7 +219,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_weekly_health_summary",
             description=_description("get_weekly_health_summary"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "week_end": {
@@ -229,7 +233,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_weekly_market_summary",
             description=_description("get_weekly_market_summary"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "week_end": {
@@ -243,7 +247,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="remember",
             description=_description("remember"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"fact": {"type": "string", "description": _argument_description("remember", "fact")}},
                 "required": ["fact"],
@@ -252,7 +256,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="recall",
             description=_description("recall"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": _argument_description("recall", "query")},
@@ -264,7 +268,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_recent_events",
             description=_description("get_recent_events"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"limit": {"type": "integer", "description": _argument_description("get_recent_events", "limit")}},
                 "required": [],
@@ -273,7 +277,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_pending_outbox",
             description=_description("get_pending_outbox"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"limit": {"type": "integer", "description": _argument_description("get_pending_outbox", "limit")}},
                 "required": [],
@@ -282,12 +286,12 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="get_agent_run_status",
             description=_description("get_agent_run_status"),
-            inputSchema={"type": "object", "properties": {}, "required": []},
+            input_schema={"type": "object", "properties": {}, "required": []},
         ),
         Tool(
             name="get_latest_alerts",
             description=_description("get_latest_alerts"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"limit": {"type": "integer", "description": _argument_description("get_latest_alerts", "limit")}},
                 "required": [],
@@ -296,7 +300,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="mark_outbox_delivered",
             description=_description("mark_outbox_delivered"),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"outbox_id": {"type": "string", "description": _argument_description("mark_outbox_delivered", "outbox_id")}},
                 "required": ["outbox_id"],
@@ -305,10 +309,42 @@ async def list_tools() -> list[Tool]:
     ]
 
 
-@server.call_tool()
+_TOOLS = _build_tools()
+_TOOL_SCHEMAS = {tool.name: tool.input_schema for tool in _TOOLS}
+
+
+async def list_tools() -> list[Tool]:
+    return _TOOLS
+
+
+async def _list_tools(
+    _context: ServerRequestContext, _params: PaginatedRequestParams | None
+) -> ListToolsResult:
+    return ListToolsResult(tools=await list_tools())
+
+
 async def call_tool(name: str, arguments: dict) -> list[TextContent]:
     result = _dispatch(name, arguments)
     return [TextContent(type="text", text=result)]
+
+
+async def _call_tool(
+    _context: ServerRequestContext, params: CallToolRequestParams
+) -> CallToolResult:
+    arguments = params.arguments or {}
+    schema = _TOOL_SCHEMAS.get(params.name)
+    try:
+        if schema is not None:
+            jsonschema.validate(arguments, schema)
+        return CallToolResult(content=await call_tool(params.name, arguments))
+    except jsonschema.ValidationError as error:
+        message = f"Input validation error: {error.message}"
+    except Exception as error:
+        message = str(error)
+    return CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
+
+
+server = Server("groundhog", on_list_tools=_list_tools, on_call_tool=_call_tool)
 
 
 def _dispatch(

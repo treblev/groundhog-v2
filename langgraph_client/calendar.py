@@ -5,7 +5,7 @@ import asyncio
 import os
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from langchain_core.tools import StructuredTool
@@ -25,7 +25,7 @@ def looks_like_calendar_request(question):
 async def terminal_calendar_approval(_context, parameters):
     """Human-only terminal interaction; noninteractive callers cannot approve writes."""
     if (not sys.stdin.isatty() or getattr(parameters, "mode", "form") != "form"
-            or parameters.requestedSchema.get("properties") != {}):
+            or parameters.requested_schema.get("properties") != {}):
         return ElicitResult(action="decline")
     print(parameters.message, file=sys.stderr)
     print("Approve this calendar change? Type yes to approve: ", end="", file=sys.stderr, flush=True)
@@ -48,7 +48,7 @@ async def connect_calendar(stack, config_path, *, elicitation_callback=None):
     read, write = await stack.enter_async_context(stdio_client(parameters))
     session = await stack.enter_async_context(ClientSession(
         read, write, elicitation_callback=elicitation_callback,
-        read_timeout_seconds=timedelta(seconds=240)))
+        read_timeout_seconds=240))
     initialized = await session.initialize()
     catalog = await session.list_tools()
 
@@ -59,7 +59,7 @@ async def connect_calendar(stack, config_path, *, elicitation_callback=None):
             return text or json.dumps({"status": "error", "message": "Calendar service returned no result."})
         return StructuredTool.from_function(
             coroutine=invoke, name=specification.name, description=specification.description or specification.name,
-            args_schema=specification.inputSchema)
+            args_schema=specification.input_schema)
 
     instructions = (
         f"Current instant: {datetime.now(timezone.utc).isoformat()}. "
