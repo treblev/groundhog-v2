@@ -133,16 +133,17 @@ jq -c 'select(.request_id == "REQUEST_ID")' \
   /home/openclaw/data/groundhog/logs/request-traces/*.jsonl
 ```
 
-Show the model timings and paired MCP spans for the same request without
-printing prompts or tool results:
+From the Groundhog checkout, resolve the Python process's trace directory.
+Use it to show model timings and paired MCP spans for one `/ask` without
+printing prompts or tool results.
 
 ```bash
+ask_traces=$(venv/bin/python -c 'from agent.request_trace import TRACE_DIR; print(TRACE_DIR.resolve())')
 jq -s --arg request REQUEST_ID '
   map(select(.request_id == $request and (.type == "llm_call" or .type == "mcp_span")))
   | sort_by(.started_at)[]
   | {type, side, method, duration_ms, outcome, rpc_code, span_id, parent_span_id}
-' /home/openclaw/data/groundhog/logs/request-traces/*.jsonl \
-  /home/openclaw/data/groundhog/logs/request-traces/mcp/*.jsonl
+' "$ask_traces"/*.jsonl "$ask_traces"/mcp/*.jsonl
 ```
 
 Show failed requests:
