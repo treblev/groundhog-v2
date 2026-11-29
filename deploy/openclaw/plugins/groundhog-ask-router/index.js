@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
+import { createMcpLog } from "./mcp-log.js";
 import { createProgressReply } from "./progress-reply.js";
 
 function textFrom(value) {
@@ -24,9 +25,9 @@ async function loadTelegram() {
   return null;
 }
 
-function run(python, appDir, question, report) {
+function run(python, appDir, question, report, logger) {
   return new Promise((resolveRun, rejectRun) => {
-    const args = ["-m", "scripts.ask_groundhog", ...(report ? ["--progress"] : []), "--", question];
+    const args = ["-m", "scripts.ask_groundhog", "--mcp-log", ...(report ? ["--progress"] : []), "--", question];
     const child = spawn(python, args, {
       cwd: appDir,
       env: {
@@ -36,23 +37,21 @@ function run(python, appDir, question, report) {
       },
     });
     let stdout = "";
-    let stderr = "";
+    const mcpLog = createMcpLog(logger);
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => { stdout += chunk; });
-    child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(-8192); });
-    if (report) {
-      const progress = createInterface({ input: child.stderr, terminal: false, crlfDelay: Infinity });
-      progress.on("line", report);
-    }
+    const diagnostics = createInterface({ input: child.stderr, terminal: false, crlfDelay: Infinity });
+    diagnostics.on("line", (line) => {
+      mcpLog.read(line);
+      report?.(line);
+    });
     child.on("error", rejectRun);
     child.on("close", (code) => {
+      mcpLog.finish();
       const answer = stdout.trim();
       if (code === 0 && answer) return resolveRun(answer);
-      const details = stderr.trim();
-      const error = new Error(details || (code === 0 ? "Groundhog returned an empty answer." : `Groundhog exited ${code}`));
-      error.details = details;
-      rejectRun(error);
+      rejectRun(new Error("Groundhog ask subprocess did not return an answer"));
     });
   });
 }
@@ -78,9 +77,9 @@ export default definePluginEntry({
         const progress = createProgressReply(await (telegram ??= loadTelegram()), ctx);
         let text;
         try {
-          text = await run(python, appDir, question, progress?.report);
-        } catch (error) {
-          api.logger.error(`Groundhog ask failed: ${error.details || error.message}`);
+          text = await run(python, appDir, question, progress?.report, api.logger);
+        } catch {
+          api.logger.error("Groundhog ask subprocess did not return an answer");
           text = "Groundhog could not answer that question right now. Please try again.";
         }
         return progress ? await progress.finish(text) : { text };

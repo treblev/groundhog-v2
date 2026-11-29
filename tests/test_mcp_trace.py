@@ -67,13 +67,14 @@ class McpStdioTraceTests(unittest.IsolatedAsyncioTestCase):
         self.request_id = "a" * 32
 
     @asynccontextmanager
-    async def session(self):
-        with local_mcp_trace(self.request_id, self.root):
+    async def session(self, *, stderr=None):
+        with local_mcp_trace(self.request_id, self.root, report_spans=stderr is not None):
             args, env = traced_stdio_args([str(self.fixture)], {
                 "SYNTHETIC_TOKEN": "SYNTHETIC_PRIVATE_CREDENTIAL",
             })
             parameters = StdioServerParameters(command=sys.executable, args=args, env=env)
-            async with stdio_client(parameters) as (read, write):
+            options = {"errlog": stderr} if stderr is not None else {}
+            async with stdio_client(parameters, **options) as (read, write):
                 async with TracedClientSession(read, write, read_timeout_seconds=3) as session:
                     await session.initialize()
                     yield session
@@ -135,6 +136,20 @@ class McpStdioTraceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(raised.exception.error.code, REQUEST_TIMEOUT)
         clients = [row for row in self.read_tool_spans() if row["side"] == "client"]
         self.assertEqual([row["outcome"] for row in clients], ["timeout"])
+
+    async def test_opt_in_reports_only_safe_tool_spans_through_stderr(self):
+        with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as stderr:
+            with patch.object(sys, "stderr", stderr):
+                async with self.session(stderr=stderr) as session:
+                    self.assertFalse((await self.call(session, "success")).is_error)
+            stderr.seek(0)
+            lines = stderr.read().splitlines()
+        prefix = "GROUNDHOG_MCP_SPAN "
+        records = [json.loads(line[len(prefix):]) for line in lines if line.startswith(prefix)]
+        self.assertEqual(len(records), 2)
+        self.assertEqual({row["method"] for row in records}, {"tools/call"})
+        self.assertCountEqual(records, self.read_tool_spans())
+        self.assertNotIn("SYNTHETIC_PRIVATE", json.dumps(records))
 
     async def test_disabled_and_unwritable_sinks_leave_calls_working(self):
         with patch.dict(os.environ, {"GROUNDHOG_MCP_TRACE_ENABLED": "0"}):

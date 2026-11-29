@@ -115,6 +115,12 @@ codes, connection failures, timeouts, and cancellations. These records omit
 tool names, arguments, results, prompts, and raw error text. The ordinary
 request traces above still contain private content.
 
+For Telegram `/ask`, OpenClaw's **Settings → System → Logs** also shows one
+summary per MCP tool call. Enable **Auto-follow** and filter for
+`groundhog-mcp`. Each entry shows the request ID, client round-trip time,
+server time if available, and outcome. Failed calls appear as warnings.
+The request ID joins the gateway summary to Groundhog's local trace files.
+
 Set `GROUNDHOG_MCP_TRACE_ENABLED=0` to disable MCP spans. An unavailable
 OpenTelemetry SDK or unwritable MCP trace directory leaves `/ask` working.
 

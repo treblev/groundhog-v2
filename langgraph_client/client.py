@@ -991,6 +991,7 @@ async def ask_question(
     calendar_elicitation_callback=None,
     *,
     on_progress: Callable[[AskStage], None] | None = None,
+    report_mcp_spans: bool = False,
 ) -> str:
     """Answer one user question through the guarded local Groundhog agent."""
     question = question.strip()
@@ -1006,7 +1007,7 @@ async def ask_question(
     callback = GroundhogTraceCallback(progress)
     route_id = "legacy_disabled" if not enabled else "fallback"
     fallback_reason = None
-    with use_trace(trace), local_mcp_trace(trace.request_id, trace.trace_dir):
+    with use_trace(trace), local_mcp_trace(trace.request_id, trace.trace_dir, report_spans=report_mcp_spans):
         try:
             if progress is not None:
                 progress.update(AskStage.RETRIEVING)

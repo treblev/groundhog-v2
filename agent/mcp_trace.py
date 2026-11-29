@@ -25,6 +25,7 @@ from agent.trace_jsonl import TRACE_SCHEMA_VERSION, append_trace_record
 
 
 _CHILD_CONTEXT = "GROUNDHOG_MCP_TRACE_CONTEXT"
+_SPAN_LINE_PREFIX = "GROUNDHOG_MCP_SPAN "
 _METHODS = {"initialize", "server/discover", "ping", "tools/list", "tools/call"}
 _RPC_CODE = re.compile(r"-?[0-9]{1,10}\Z")
 _VERSION = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
@@ -38,6 +39,7 @@ class _TraceScope:
     request_id: str
     trace_id: int
     directory: Path
+    report_spans: bool = False
 
 
 _scope: ContextVar[_TraceScope | None] = ContextVar("groundhog_mcp_trace_scope", default=None)
@@ -50,6 +52,13 @@ def _write_record(scope: _TraceScope, record: dict) -> None:
     except OSError:
         # Local tracing is best effort. A failed sink must not change the RPC outcome.
         pass
+    if scope.report_spans and record["method"] == "tools/call":
+        line = _SPAN_LINE_PREFIX + json.dumps(record, separators=(",", ":")) + "\n"
+        try:
+            # The client and its stdio subprocesses share this pipe. Each span fits in one write.
+            os.write(sys.stderr.fileno(), line.encode("ascii"))
+        except (AttributeError, OSError, ValueError):
+            pass
 
 
 def _span_record(span, scope: _TraceScope) -> dict | None:
@@ -128,7 +137,7 @@ def _local_provider():
 
 
 @contextmanager
-def local_mcp_trace(request_id: str, trace_dir: Path):
+def local_mcp_trace(request_id: str, trace_dir: Path, *, report_spans: bool = False):
     provider = None
     setting = os.environ.get("GROUNDHOG_MCP_TRACE_ENABLED", "1").strip().lower()
     if (setting not in {"", "0", "false", "no", "off"}
@@ -152,7 +161,7 @@ def local_mcp_trace(request_id: str, trace_dir: Path):
     with provider.get_tracer("groundhog").start_as_current_span(
         "Groundhog /ask", context=Context(), record_exception=False, set_status_on_exception=False,
     ) as root:
-        token = _scope.set(_TraceScope(request_id, root.get_span_context().trace_id, directory))
+        token = _scope.set(_TraceScope(request_id, root.get_span_context().trace_id, directory, report_spans))
         try:
             yield
         finally:
@@ -165,7 +174,7 @@ def traced_stdio_args(args: list[str], env: dict[str, str]) -> tuple[list[str], 
         return args, env
     child_env = {
         **env,
-        _CHILD_CONTEXT: json.dumps([scope.request_id, f"{scope.trace_id:032x}", str(scope.directory)]),
+        _CHILD_CONTEXT: json.dumps([scope.request_id, f"{scope.trace_id:032x}", str(scope.directory), scope.report_spans]),
     }
     return [str(Path(__file__).resolve()), *args], child_env
 
@@ -212,10 +221,10 @@ class TracedClientSession(ClientSession):
 def _run_stdio() -> None:
     """Instrument a local child before running its existing script or module."""
     try:
-        request_id, trace_id, directory = json.loads(os.environ.pop(_CHILD_CONTEXT, "[]"))
+        request_id, trace_id, directory, report_spans = json.loads(os.environ.pop(_CHILD_CONTEXT, "[]"))
         if _ID.fullmatch(request_id) and _ID.fullmatch(trace_id) and Path(directory).is_absolute():
             if _local_provider() is not None:
-                _scope.set(_TraceScope(request_id, int(trace_id, 16), Path(directory)))
+                _scope.set(_TraceScope(request_id, int(trace_id, 16), Path(directory), report_spans is True))
     except Exception:
         # Missing or invalid tracing configuration must not stop the MCP server.
         pass
