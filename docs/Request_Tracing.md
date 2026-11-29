@@ -100,6 +100,24 @@ their error in the same combined record.
 The Python tracer is Groundhog-owned because `/ask`, activity processing, and
 media-queue processing runs outside OpenClaw's model lifecycle hooks.
 
+### MCP subprocess timing
+
+`/ask` writes OpenTelemetry MCP spans to `mcp/YYYY-MM-DD.jsonl` under the
+same trace directory. These local records share the request's `request_id`.
+Each server span's `parent_span_id` matches the client span's `span_id`.
+The client duration covers the round trip. The server duration covers MCP
+processing in the subprocess. Time outside the server span can include
+queueing, transport, and response handling.
+
+The spans record timings, span IDs, a fixed set of MCP methods, protocol
+version, and outcome. Outcomes distinguish handler failures, JSON-RPC error
+codes, connection failures, timeouts, and cancellations. These records omit
+tool names, arguments, results, prompts, and raw error text. The ordinary
+request traces above still contain private content.
+
+Set `GROUNDHOG_MCP_TRACE_ENABLED=0` to disable MCP spans. An unavailable
+OpenTelemetry SDK or unwritable MCP trace directory leaves `/ask` working.
+
 All `/ask` paths use one combined grounding/disclosure review per final answer.
 The reviewer disables reasoning and limits JSON output to 128 tokens. A failed
 review can produce an answer correction followed by one combined recheck;
@@ -113,6 +131,18 @@ Show one request in chronological file order:
 ```bash
 jq -c 'select(.request_id == "REQUEST_ID")' \
   /home/openclaw/data/groundhog/logs/request-traces/*.jsonl
+```
+
+Show the model timings and paired MCP spans for the same request without
+printing prompts or tool results:
+
+```bash
+jq -s --arg request REQUEST_ID '
+  map(select(.request_id == $request and (.type == "llm_call" or .type == "mcp_span")))
+  | sort_by(.started_at)[]
+  | {type, side, method, duration_ms, outcome, rpc_code, span_id, parent_span_id}
+' /home/openclaw/data/groundhog/logs/request-traces/*.jsonl \
+  /home/openclaw/data/groundhog/logs/request-traces/mcp/*.jsonl
 ```
 
 Show failed requests:

@@ -1,19 +1,16 @@
 """Local JSONL request tracing shared by agents and asynchronous workers."""
 import contextlib
 import contextvars
-import fcntl
 import hashlib
-import json
-import os
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from agent.trace_jsonl import TRACE_SCHEMA_VERSION, append_trace_record
 from config.settings import OPENCLAW_MEDIA_STATE_PATH
 
-TRACE_SCHEMA_VERSION = 1
 TRACE_RETENTION_DAYS = 15
 TRACE_DIR = OPENCLAW_MEDIA_STATE_PATH.parent / "logs" / "request-traces"
 
@@ -50,19 +47,6 @@ def _safe(value: Any) -> Any:
     if hasattr(value, "dict"):
         return _safe(value.dict())
     return str(value)
-
-
-def _append_record(record: dict, trace_dir: Path) -> None:
-    trace_dir.mkdir(parents=True, exist_ok=True)
-    day = str(record["started_at"])[:10]
-    path = trace_dir / f"{day}.jsonl"
-    encoded = json.dumps(_safe(record), sort_keys=True, separators=(",", ":")) + "\n"
-    with path.open("a", encoding="utf-8") as output:
-        fcntl.flock(output.fileno(), fcntl.LOCK_EX)
-        output.write(encoded)
-        output.flush()
-        os.fsync(output.fileno())
-        fcntl.flock(output.fileno(), fcntl.LOCK_UN)
 
 
 def cleanup_trace_logs(
@@ -116,15 +100,15 @@ class RequestTrace:
         self._prompt_eval_duration_ns = 0
 
     def _write(self, event_type: str, started_at: datetime, **fields) -> None:
-        _append_record(
-            {
+        append_trace_record(
+            self.trace_dir,
+            _safe({
                 "schema_version": TRACE_SCHEMA_VERSION,
                 "request_id": self.request_id,
                 "type": event_type,
                 "started_at": _timestamp(started_at),
                 **fields,
-            },
-            self.trace_dir,
+            }),
         )
 
     def start(self, **metadata) -> "RequestTrace":

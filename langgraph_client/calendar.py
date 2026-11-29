@@ -9,9 +9,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from langchain_core.tools import StructuredTool
-from mcp import ClientSession
 from mcp.types import ElicitResult
 from mcp.client.stdio import StdioServerParameters, stdio_client
+
+from agent.mcp_trace import TracedClientSession as ClientSession
+from agent.mcp_trace import traced_stdio_args
 
 
 def configured_calendar_path(explicit=None):
@@ -39,12 +41,12 @@ async def connect_calendar(stack, config_path, *, elicitation_callback=None):
     # Forward only what a local OS keyring and Python runtime need.
     allowed_env = {"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "DBUS_SESSION_BUS_ADDRESS",
                    "XDG_RUNTIME_DIR", "PYTHON_KEYRING_BACKEND"}
-    parameters = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "calendar_mcp", "serve", "--config", str(Path(config_path).resolve())],
-        cwd=str(Path(__file__).resolve().parent.parent),
-        env={k: v for k, v in os.environ.items() if k in allowed_env},
+    args, env = traced_stdio_args(
+        ["-m", "calendar_mcp", "serve", "--config", str(Path(config_path).resolve())],
+        {k: v for k, v in os.environ.items() if k in allowed_env},
     )
+    parameters = StdioServerParameters(
+        command=sys.executable, args=args, cwd=str(Path(__file__).resolve().parent.parent), env=env)
     read, write = await stack.enter_async_context(stdio_client(parameters))
     session = await stack.enter_async_context(ClientSession(
         read, write, elicitation_callback=elicitation_callback,

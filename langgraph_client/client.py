@@ -27,7 +27,6 @@ from agent.stock_tools import STOCK_TOOL_SCHEMAS, documented_schema
 from mcp_server.tool_docs import load_tool_documentation
 from langchain.agents.middleware.types import hook_config
 from langgraph.types import Command
-from mcp import ClientSession
 from mcp.client.stdio import stdio_client, StdioServerParameters
 
 from config.settings import (
@@ -39,6 +38,8 @@ from config.settings import (
 )
 from agent.ask_progress import ASK_STAGE_METADATA, AskProgress, AskStage, print_ask_progress
 from agent.langchain_trace import GroundhogTraceCallback
+from agent.mcp_trace import TracedClientSession as ClientSession
+from agent.mcp_trace import local_mcp_trace, traced_stdio_args
 from agent.request_trace import RequestTrace, record_tool_call, use_trace
 from langgraph_client.routing import (
     RequestFeatures,
@@ -1005,15 +1006,12 @@ async def ask_question(
     callback = GroundhogTraceCallback(progress)
     route_id = "legacy_disabled" if not enabled else "fallback"
     fallback_reason = None
-    with use_trace(trace):
+    with use_trace(trace), local_mcp_trace(trace.request_id, trace.trace_dir):
         try:
             if progress is not None:
                 progress.update(AskStage.RETRIEVING)
-            params = StdioServerParameters(
-                command=sys.executable,
-                args=[SERVER_SCRIPT],
-                env=dict(os.environ),
-            )
+            args, env = traced_stdio_args([SERVER_SCRIPT], dict(os.environ))
+            params = StdioServerParameters(command=sys.executable, args=args, env=env)
 
             async with stdio_client(params) as (read, write):
                 async with ClientSession(read, write) as session:
