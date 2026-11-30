@@ -9,7 +9,9 @@ from zoneinfo import ZoneInfo
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import ValidationError
 
+from calendar_mcp.schemas import AgendaLimit, MacRemindersResult, WindowEnd, WindowStart
 from integrations.icloud_calendar import CalendarError, _instant, read_window
 
 
@@ -61,13 +63,19 @@ def read_reminders(command, *, start, end, timezone, limit=100, list_ids=()):
 def create_server(command, list_ids=()):
     server = MCPServer("groundhog-apple-reminders", log_level="ERROR")
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=True))
-    def apple_reminders_agenda(start: str, end: str, timezone: str, limit: int = 100) -> dict:
+    @server.tool(structured_output=True, annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=True))
+    def apple_reminders_agenda(
+        start: WindowStart, end: WindowEnd, timezone: str, limit: AgendaLimit = 100,
+    ) -> MacRemindersResult:
         """Read current unfinished Apple Reminders due within an offset-aware window. Dates use the supplied timezone; exclusive end; max 93 days. Undated/outside-window tasks excluded. Read-only. Errors mean unavailable, never empty."""
         try:
-            return read_reminders(command, start=start, end=end, timezone=timezone, limit=limit, list_ids=list_ids)
+            return MacRemindersResult.model_validate(
+                read_reminders(command, start=start, end=end, timezone=timezone, limit=limit, list_ids=list_ids)
+            )
         except CalendarError as error:
             raise ToolError(str(error)) from None
+        except ValidationError:
+            raise ToolError("Apple Reminders returned an invalid result. No reminder result was verified.") from None
 
     return server
 

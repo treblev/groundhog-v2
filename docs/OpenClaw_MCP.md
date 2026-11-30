@@ -74,6 +74,18 @@ tool unless the direct-command design is intentionally replaced. The
 
 ## Service Tool Contract
 
+The Groundhog data, calendar, and Mac Reminders servers publish input and output
+schemas in `tools/list`. Programmatic clients can read `structuredContent` and
+fall back to the existing text block when talking to an older server. A tool
+error uses MCP's `isError` field. For calendar operations, check the returned
+`status` before treating a result as success.
+
+Data tools with list results use a `rows` field. Semantic search also includes the
+`domain`, which determines the fields in each row. SQL returns `columns` with
+DuckDB names and types, plus positional `rows`, so duplicate column names are
+preserved. Stock pagination retains its existing metadata. An empty row list
+means the tool succeeded and found no matching rows.
+
 Stock research uses a focused read-only tool set:
 
 | Tool | Purpose |

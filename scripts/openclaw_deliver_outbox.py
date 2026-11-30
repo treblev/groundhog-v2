@@ -62,6 +62,10 @@ async def _call_groundhog_tool(name: str, args: dict[str, Any]) -> Any:
             await session.initialize()
             result = await session.call_tool(name, args)
             text = result.content[0].text if result.content else "null"
+            if result.is_error:
+                raise RuntimeError(text)
+            if result.structured_content is not None:
+                return result.structured_content["rows"]
             try:
                 return json.loads(text)
             except json.JSONDecodeError:
@@ -119,13 +123,17 @@ async def main() -> int:
     if not args.target:
         parser.error("set --target or OPENCLAW_TELEGRAM_TARGET")
 
-    pending = await _call_groundhog_tool("get_pending_outbox", {"limit": args.limit})
-    if not pending:
-        print("Groundhog outbox: no pending items.")
-        return 0
+    try:
+        pending = await _call_groundhog_tool("get_pending_outbox", {"limit": args.limit})
+    except RuntimeError as error:
+        print(f"Groundhog outbox read failed: {error}", file=sys.stderr)
+        return 2
     if not isinstance(pending, list):
         print(f"Unexpected get_pending_outbox result: {pending!r}", file=sys.stderr)
         return 2
+    if not pending:
+        print("Groundhog outbox: no pending items.")
+        return 0
 
     delivered = 0
     failed = 0
@@ -142,10 +150,17 @@ async def main() -> int:
             continue
 
         if not args.dry_run:
-            await _call_groundhog_tool(
-                "mark_outbox_delivered",
-                {"outbox_id": outbox_id},
-            )
+            try:
+                ack = await _call_groundhog_tool("mark_outbox_delivered", {"outbox_id": outbox_id})
+                if not isinstance(ack, list) or not any(
+                    row.get("id") == outbox_id and row.get("status") == "delivered"
+                    for row in ack if isinstance(row, dict)
+                ):
+                    raise RuntimeError("Groundhog did not confirm delivery.")
+            except RuntimeError as error:
+                print(f"Sent outbox item {outbox_id} but could not acknowledge it: {error}", file=sys.stderr)
+                failed += 1
+                continue
             print(f"Delivered Groundhog outbox item: {outbox_id}")
         else:
             print(f"Would deliver Groundhog outbox item: {outbox_id}")

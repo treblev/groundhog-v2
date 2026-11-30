@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from mcp_server import server
+from mcp_server.input_schemas import INPUT_TOOLS, TOOL_DOCUMENTATION
 from mcp_server.tool_docs import ToolDocumentationError, load_tool_documentation
 
 
@@ -39,12 +40,12 @@ class ToolDocumentationTests(unittest.TestCase):
             try:
                 os.chdir(temporary_directory)
                 documentation = load_tool_documentation(
-                    expected_tool_names=server._TOOL_NAMES
+                    expected_tool_names=set(INPUT_TOOLS)
                 )
             finally:
                 os.chdir(previous_directory)
 
-        self.assertEqual(set(documentation), server._TOOL_NAMES)
+        self.assertEqual(set(documentation), set(INPUT_TOOLS))
 
     def test_rejects_missing_and_unexpected_files(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -87,9 +88,9 @@ class ToolDocumentationTests(unittest.TestCase):
     def test_registered_tools_use_markdown_documentation(self):
         tools = asyncio.run(server.list_tools())
 
-        self.assertEqual({tool.name for tool in tools}, server._TOOL_NAMES)
+        self.assertEqual({tool.name for tool in tools}, set(INPUT_TOOLS))
         for tool in tools:
-            documentation = server._TOOL_DOCUMENTATION[tool.name]
+            documentation = TOOL_DOCUMENTATION[tool.name]
             self.assertEqual(tool.description, documentation.description)
 
             documented_schema_arguments = {
