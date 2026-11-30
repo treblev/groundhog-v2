@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import duckdb
-from jsonschema import ValidationError
+from jsonschema import Draft202012Validator, ValidationError
 
 from agent import stock_tools as st
 from ingestion.schema import init_db
@@ -216,15 +216,62 @@ class StockToolTests(unittest.TestCase):
         self.assertEqual(row["moving_averages"]["sma50"], 175.5)
         self.assertEqual(row["moving_averages"]["sma200"], 100.5)
 
+    def test_weekly_moving_averages_use_one_close_per_completed_friday(self):
+        latest_friday = date(2026, 10, 23)
+        bars = [(latest_friday - timedelta(weeks=i), 200 - i) for i in range(200)]
+        bars.extend([
+            (date(2026, 10, 18), 700),  # Weekend before the last Friday.
+            (date(2026, 10, 23) - timedelta(days=1), 800),
+            (date(2026, 10, 24), 900),  # The following week is in progress.
+            (date(2026, 10, 25), 1000),
+        ])
+        self.con.executemany(
+            "INSERT INTO stock_watchlist (ticker, date, closing_price) VALUES ('WEEK', ?, ?)", bars
+        )
+        result = self.call("get_stock_moving_averages", ticker="week", timeframe="weekly", periods=[50, 200, 201])
+        Draft202012Validator(st.STOCK_TOOL_OUTPUT_SCHEMAS["get_stock_moving_averages"]).validate(result)
+        self.assertEqual(result, {
+            "ticker": "WEEK",
+            "timeframe": "weekly",
+            "week_ending": "Friday",
+            "last_completed_week": "2026-10-23",
+            "averages": [
+                {"period": 50, "sample_count": 50, "average": 175.5, "status": "ok"},
+                {"period": 200, "sample_count": 200, "average": 100.5, "status": "ok"},
+                {"period": 201, "sample_count": 200, "average": None, "status": "insufficient_history"},
+            ],
+        })
+
+        prior = self.call(
+            "get_stock_moving_averages", ticker="WEEK", timeframe="weekly", periods=[1], as_of="2026-10-22"
+        )
+        self.assertEqual(prior["last_completed_week"], "2026-10-16")
+        self.assertEqual(prior["averages"][0]["average"], 199)
+
+    def test_weekly_moving_averages_return_empty_history_and_reject_invalid_inputs(self):
+        name = "get_stock_moving_averages"
+        args = {"ticker": "MISSING", "timeframe": "weekly", "periods": [50]}
+        result = self.call(name, **args)
+        self.assertIsNone(result["last_completed_week"])
+        self.assertEqual(result["averages"], [
+            {"period": 50, "sample_count": 0, "average": None, "status": "insufficient_history"},
+        ])
+        for invalid in ({"ticker": " "}, {"timeframe": "daily"}, {"periods": [0]}, {"periods": [50, 50]}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                self.call(name, **(args | invalid))
+
     def test_coverage_and_tools_work_on_readonly_connection_without_writes(self):
         before = self.con.execute("SELECT COUNT(*) FROM stock_alerts").fetchone()[0]
         self.con.close()
         self.con = duckdb.connect(str(self.path), read_only=True)
         for tool in st.STOCK_TOOL_SCHEMAS:
-            args = {"tickers": ["TEST"]} if tool == "get_stock_overview" else {}
             with self.subTest(tool=tool):
-                r = self.call(tool, **args)
-                self.assertIn("rows", r)
+                if tool == "get_stock_moving_averages":
+                    result = self.call(tool, ticker="TEST", timeframe="weekly", periods=[1])
+                    self.assertIn("averages", result)
+                else:
+                    args = {"tickers": ["TEST"]} if tool == "get_stock_overview" else {}
+                    self.assertIn("rows", self.call(tool, **args))
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM stock_alerts").fetchone()[0], before)
 
     def test_mcp_dispatch_exposes_same_filters_and_schema_validates_inputs(self):

@@ -11,6 +11,7 @@ import re
 from zoneinfo import ZoneInfo
 from jsonschema import Draft202012Validator
 
+from analytics.signals import WEEKLY_BAR_FREQUENCY
 from config.settings import ASK_BUSINESS_TIMEZONE
 
 ALERT_TYPES = (
@@ -305,6 +306,44 @@ def get_stock_overview(con, args):
         "note_history_boundary": "Notes show current active text created by as_of; historical note revisions are not reconstructed."}
 
 
+def get_stock_moving_averages(con, args):
+    """Average the last observed close from each completed Friday-ending week."""
+    ticker = args["ticker"].strip().upper()
+    as_of = resolve_window(args)["reference_date"]
+    daily = con.execute(
+        """
+        SELECT date, closing_price FROM stock_watchlist
+        WHERE ticker = ? AND date <= ? AND closing_price IS NOT NULL
+        ORDER BY date
+        """,
+        [ticker, as_of],
+    ).df()
+    weekly = (
+        daily.set_index("date")["closing_price"]
+        .resample(WEEKLY_BAR_FREQUENCY)
+        .last()
+        .dropna()
+    )
+    weekly = weekly[weekly.index.date <= as_of]
+    averages = []
+    for period in map(int, args["periods"]):
+        closes = weekly.tail(period)
+        sufficient = len(closes) == period
+        averages.append({
+            "period": period,
+            "sample_count": len(closes),
+            "average": float(closes.mean()) if sufficient else None,
+            "status": "ok" if sufficient else "insufficient_history",
+        })
+    return {
+        "ticker": ticker,
+        "timeframe": "weekly",
+        "week_ending": "Friday",
+        "last_completed_week": weekly.index[-1].date().isoformat() if len(weekly) else None,
+        "averages": averages,
+    }
+
+
 def get_stock_alert_outcomes(con, args):
     horizon = _integer(args.get("horizon_sessions", 5), 1, 252, "horizon_sessions")
     result = query_stock_alerts(con, args)
@@ -380,9 +419,45 @@ STOCK_TOOL_SCHEMAS = {
         "require_all": {"type": "boolean", "default": False}, "order": _ORDER, **_PAGE_PROPERTIES}),
     "query_stock_prices": _schema({"tickers": _TICKERS, **_DATE_PROPERTIES, "mode": {"type": "string", "enum": ["latest", "history"], "default": "latest"}, "order": _ORDER, **_PAGE_PROPERTIES}),
     "compare_stock_performance": _schema({"tickers": _TICKERS, **_DATE_PROPERTIES, "sort_by": {"type": "string", "enum": ["price_change_percent", "ticker", "total_volume"], "default": "price_change_percent"}, "order": _ORDER, **_PAGE_PROPERTIES}),
+    "get_stock_moving_averages": _schema(
+        {
+            "ticker": {"type": "string", "pattern": r"\S"},
+            "timeframe": {"type": "string", "const": "weekly"},
+            "periods": {"type": "array", "items": {"type": "integer", "minimum": 1},
+                        "minItems": 1, "uniqueItems": True},
+            "as_of": {"type": "string", "format": "date"},
+        },
+        ["ticker", "timeframe", "periods"],
+    ),
     "get_stock_overview": _schema({"tickers": {**_TICKERS, "minItems": 1, "maxItems": 20}, "as_of": {"type": "string"}}, ["tickers"]),
     "get_stock_alert_outcomes": _schema({**_ALERT_PROPERTIES, "horizon_sessions": {"type": "integer", "minimum": 1, "maximum": 252, "default": 5}, "order": _ORDER, **_PAGE_PROPERTIES}),
     "get_stock_data_coverage": _schema({"tickers": _TICKERS, **_DATE_PROPERTIES}),
+}
+
+
+STOCK_TOOL_OUTPUT_SCHEMAS = {
+    "get_stock_moving_averages": _schema(
+        {
+            "ticker": {"type": "string", "minLength": 1},
+            "timeframe": {"type": "string", "const": "weekly"},
+            "week_ending": {"type": "string", "const": "Friday"},
+            "last_completed_week": {"type": ["string", "null"], "format": "date"},
+            "averages": {
+                "type": "array",
+                "minItems": 1,
+                "items": _schema(
+                    {
+                        "period": {"type": "integer", "minimum": 1},
+                        "sample_count": {"type": "integer", "minimum": 0},
+                        "average": {"type": ["number", "null"]},
+                        "status": {"type": "string", "enum": ["ok", "insufficient_history"]},
+                    },
+                    ["period", "sample_count", "average", "status"],
+                ),
+            },
+        },
+        ["ticker", "timeframe", "week_ending", "last_completed_week", "averages"],
+    ),
 }
 
 
@@ -395,9 +470,13 @@ def documented_schema(name, descriptions):
 
 def dispatch_stock_tool(con, name, args):
     Draft202012Validator(STOCK_TOOL_SCHEMAS[name]).validate(args)
-    return {
+    result = {
         "query_stock_alerts": query_stock_alerts, "summarize_stock_alerts": summarize_stock_alerts,
         "query_stock_signals": query_stock_signals, "query_stock_prices": query_stock_prices,
+        "get_stock_moving_averages": get_stock_moving_averages,
         "compare_stock_performance": compare_stock_performance, "get_stock_overview": get_stock_overview,
         "get_stock_alert_outcomes": get_stock_alert_outcomes, "get_stock_data_coverage": get_stock_data_coverage,
     }[name](con, args)
+    if name in STOCK_TOOL_OUTPUT_SCHEMAS:
+        Draft202012Validator(STOCK_TOOL_OUTPUT_SCHEMAS[name]).validate(result)
+    return result

@@ -16,6 +16,10 @@ async def main() -> int:
     parser.add_argument("question", nargs="+", help="Question to ask Groundhog")
     parser.add_argument("--calendar-config", help="Private configuration path for the separate calendar MCP server")
     parser.add_argument("--progress", action="store_true", help="Show progress on standard error even outside a terminal")
+    parser.add_argument(
+        "--no-weekly-sma-routing", action="store_true",
+        help="Let the model choose tools for weekly SMA questions when /ask routing is enabled",
+    )
     parser.add_argument("--mcp-log", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
@@ -25,6 +29,8 @@ async def main() -> int:
             options["calendar_elicitation_callback"] = terminal_calendar_approval
         if args.progress or sys.stderr.isatty():
             options["on_progress"] = print_ask_progress
+        if args.no_weekly_sma_routing:
+            options["weekly_sma_routing_enabled"] = False
         if args.mcp_log:
             options["report_mcp_spans"] = True
         print(await ask_question(" ".join(args.question), **options))

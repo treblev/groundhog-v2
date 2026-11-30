@@ -655,6 +655,7 @@ def _fallback_system_prompt(features: RequestFeatures) -> str:
         "Do not invent absolute dates or call freshness tools to guess today's date. "
         "query_stock_alerts finds events; summarize_stock_alerts counts/groups them; query_stock_signals finds latest states or their history. "
         "query_stock_prices reads bars; compare_stock_performance ranks price changes; get_stock_overview combines ticker context and notes; "
+        "get_stock_moving_averages computes simple moving averages using completed Friday-ending weeks. "
         "get_stock_alert_outcomes measures post-alert price changes; get_stock_data_coverage explains missing data. "
         "For lists of stocks that triggered an event, use latest_per_ticker=true; for current alignment use query_stock_signals require_all=true. "
         "Use server totals for counts. Follow next_cursor until complete for all-results requests; never imply a truncated page is complete. "
@@ -678,7 +679,7 @@ def _fallback_tool_names(features: RequestFeatures) -> set[str]:
         "activity_progress": {"get_activity_progress", "search_documents"},
         "summary": {"run_sql", "search_documents"},
     }
-    if features.domain in {"stocks", "stock_note", "stock_alert", "stock_price", "weekly_market"}:
+    if features.domain in {"stocks", "stock_note", "stock_alert", "stock_price", "stock_moving_average", "weekly_market"}:
         return {*STOCK_TOOL_SCHEMAS, "run_sql", "get_latest_price", "get_stock_symbols", "query_stock_notes", "search_documents", "get_market_summary", "get_weekly_market_summary"}
     if features.domain in by_domain:
         return by_domain[features.domain]
@@ -710,14 +711,16 @@ def _result_text(result, empty: str = "No result.") -> str:
 
 
 async def _route_question(
-    session: ClientSession, question: str
+    session: ClientSession, question: str, *, weekly_sma_routing_enabled: bool = True,
 ) -> tuple[RequestFeatures, RouteDecision | None, str | None]:
-    # Stock tools are selected by the LLM. Local symbols are only a cheap domain hint;
-    # there is no mandatory database discovery or phrase-to-tool shortcut for stocks.
+    # Most stock requests let the LLM choose tools. Explicit weekly SMAs use the exact route.
     symbols = [ticker for ticker, _ in load_watchlist()]
     symbols.extend(_STOCK_TICKER_ALIASES.values())
     reference_date = datetime.now(ZoneInfo(ASK_BUSINESS_TIMEZONE)).date()
-    features = extract_features(question, symbols, _STOCK_TICKER_ALIASES, reference_date)
+    features = extract_features(
+        question, symbols, _STOCK_TICKER_ALIASES, reference_date,
+        weekly_sma_routing_enabled=weekly_sma_routing_enabled,
+    )
     if features.domain in {"stock_note", "stock_alert", "stock_price", "weekly_market"} or (
         features.domain is None and looks_like_stock_request(question)
     ):
@@ -992,6 +995,7 @@ async def ask_question(
     *,
     on_progress: Callable[[AskStage], None] | None = None,
     report_mcp_spans: bool = False,
+    weekly_sma_routing_enabled: bool | None = None,
 ) -> str:
     """Answer one user question through the guarded local Groundhog agent."""
     question = question.strip()
@@ -999,10 +1003,17 @@ async def ask_question(
         raise ValueError("question must not be empty")
 
     enabled = ASK_ROUTING_ENABLED if routing_enabled is None else routing_enabled
+    if weekly_sma_routing_enabled is None:
+        weekly_sma_routing_enabled = os.environ.get(
+            "GROUNDHOG_ASK_WEEKLY_SMA_ROUTING_ENABLED", "0"
+        ).strip().lower() in {"1", "true", "yes", "on"}
     trace = RequestTrace(
         operation="ask",
         source=os.environ.get("GROUNDHOG_REQUEST_SOURCE", "groundhog_cli"),
-    ).start(question=question, routing_enabled=enabled)
+    ).start(
+        question=question, routing_enabled=enabled,
+        weekly_sma_routing_enabled=weekly_sma_routing_enabled,
+    )
     progress = AskProgress(on_progress) if on_progress is not None else None
     callback = GroundhogTraceCallback(progress)
     route_id = "legacy_disabled" if not enabled else "fallback"
@@ -1035,7 +1046,9 @@ async def ask_question(
                             if calendar_kwargs and looks_like_calendar_request(question):
                                 features, decision, fallback_reason = RequestFeatures(domain="calendar"), None, "calendar_tools_selected_by_model"
                             else:
-                                features, decision, fallback_reason = await _route_question(session, question)
+                                features, decision, fallback_reason = await _route_question(
+                                    session, question, weekly_sma_routing_enabled=weekly_sma_routing_enabled,
+                                )
                             if decision is None:
                                 answer = await _ask_fallback(session, question, features, callback, **calendar_kwargs)
                             else:

@@ -52,6 +52,18 @@ class AskGroundhogTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(stdout.getvalue(), "Your latest run was 2.27 miles.\n")
 
+    def test_cli_can_disable_only_weekly_sma_routing(self):
+        answer = AsyncMock(return_value="Reviewed answer.")
+        with (
+            patch.object(ask_groundhog, "ask_question", answer),
+            patch.object(sys, "argv", ["ask_groundhog.py", "--no-weekly-sma-routing", "BTC weekly SMA"]),
+            patch.object(sys.stdin, "isatty", return_value=False),
+            patch.object(sys.stderr, "isatty", return_value=False),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(asyncio.run(ask_groundhog.main()), 0)
+        answer.assert_awaited_once_with("BTC weekly SMA", weekly_sma_routing_enabled=False)
+
     def test_cli_progress_goes_to_stderr_and_answer_stays_on_stdout(self):
         async def answer(_question, *, on_progress):
             on_progress(AskStage.REVIEWING)
@@ -89,6 +101,20 @@ class AskProgressTests(unittest.IsolatedAsyncioTestCase):
             patch.object(client, "AskProgress", partial(AskProgress, interval=0.025)),
         ):
             yield
+
+    async def test_weekly_sma_routing_requires_opt_in(self):
+        name = "GROUNDHOG_ASK_WEEKLY_SMA_ROUTING_ENABLED"
+        async with self.ask_connections(AsyncMock()):
+            with patch.dict(os.environ), patch.object(
+                client, "_ask_routed", new=AsyncMock(return_value="Reviewed answer."),
+            ):
+                os.environ.pop(name, None)
+                for setting, expected in ((None, False), ("0", False), ("1", True)):
+                    with self.subTest(setting=setting):
+                        if setting is not None:
+                            os.environ[name] = setting
+                        self.assertEqual(await ask_question("BTC weekly SMA", routing_enabled=True), "Reviewed answer.")
+                        self.assertIs(client._route_question.await_args.kwargs["weekly_sma_routing_enabled"], expected)
 
     async def test_slow_request_reports_each_stage_before_returning_the_reviewed_answer(self):
         release_lookup, release_draft, release_review = (asyncio.Event() for _ in range(3))

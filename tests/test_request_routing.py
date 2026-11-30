@@ -133,6 +133,28 @@ class RequestRoutingTests(unittest.TestCase):
         self.assertEqual(match.decision.route_id, RouteId.WORKOUT_SEMANTIC)
         self.assertEqual(match.decision.arguments["domain"], "workout")
 
+    def test_explicit_weekly_smas_preserve_both_requested_periods(self):
+        for question in (
+            "whats the 50 week and 200 week moving average of BTC (bitcoin) price?",
+            "What are the 50- and 200-week SMAs for Bitcoin?",
+            "Show weekly SMA 50 and 200 for Bitcoin.",
+        ):
+            with self.subTest(question=question):
+                match = route(question)
+                self.assertEqual(match.decision.route_id, RouteId.WEEKLY_MOVING_AVERAGE)
+                self.assertEqual(match.decision.arguments, {
+                    "ticker": "BTC-USD", "timeframe": "weekly", "periods": [50, 200],
+                })
+
+    def test_weekly_sma_does_not_intercept_daily_sma_or_ema(self):
+        for question in (
+            "What is the 50-day moving average of Bitcoin?",
+            "What is the 50-week exponential moving average of Bitcoin?",
+            "How did the moving average for Bitcoin change over the last 2 weeks?",
+        ):
+            with self.subTest(question=question):
+                self.assertIsNone(route(question).decision)
+
     def test_latest_price_requires_exactly_one_ticker(self):
         match = route("What is the latest closing price for MSFT?")
 

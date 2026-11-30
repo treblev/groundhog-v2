@@ -24,6 +24,13 @@ class McpStdioTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as temporary:
             db_path = Path(temporary) / "groundhog.duckdb"
             schema.init_db(db_path)
+            with duckdb.connect(str(db_path)) as connection:
+                connection.execute(
+                    """
+                    INSERT INTO stock_watchlist (ticker, date, closing_price) VALUES
+                    ('TEST', '2026-07-17', 100), ('TEST', '2026-07-24', 120), ('TEST', '2026-07-25', 999)
+                    """
+                )
             params = StdioServerParameters(
                 command=sys.executable,
                 args=["-m", "mcp_server.server"],
@@ -42,6 +49,30 @@ class McpStdioTests(unittest.IsolatedAsyncioTestCase):
                         invalid = await client.call_tool("run_sql", {})
                         self.assertTrue(invalid.is_error)
                         self.assertIn("'query' is a required property", invalid.content[0].text)
+                        self.assertIsNone(result.structured_content)
+
+                        tool = next(tool for tool in catalog.tools if tool.name == "get_stock_moving_averages")
+                        self.assertEqual(set(tool.input_schema["required"]), {"ticker", "timeframe", "periods"})
+                        self.assertEqual(tool.output_schema["properties"]["week_ending"]["const"], "Friday")
+                        arguments = {
+                            "ticker": "TEST", "timeframe": "weekly", "periods": [2, 3], "as_of": "2026-07-25",
+                        }
+                        averages = await client.call_tool(tool.name, arguments)
+                        self.assertFalse(averages.is_error)
+                        self.assertEqual(averages.structured_content, json.loads(averages.content[0].text))
+                        self.assertEqual(averages.structured_content, {
+                            "ticker": "TEST",
+                            "timeframe": "weekly",
+                            "week_ending": "Friday",
+                            "last_completed_week": "2026-07-24",
+                            "averages": [
+                                {"period": 2, "sample_count": 2, "average": 110.0, "status": "ok"},
+                                {"period": 3, "sample_count": 2, "average": None, "status": "insufficient_history"},
+                            ],
+                        })
+                        bad_averages = await client.call_tool(tool.name, {**arguments, "periods": [0]})
+                        self.assertTrue(bad_averages.is_error)
+                        self.assertIsNone(bad_averages.structured_content)
             self.assertEqual(catalogs[0], catalogs[1])
 
 

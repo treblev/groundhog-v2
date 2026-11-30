@@ -13,6 +13,8 @@ from ta.trend import SMAIndicator
 
 from config.settings import DB_PATH
 
+WEEKLY_BAR_FREQUENCY = "W-FRI"
+
 
 def _signal_id(date, ticker, signal_type, timeframe) -> str:
     key = f"{date}|{ticker}|{signal_type}|{timeframe}"
@@ -96,7 +98,7 @@ def _completed_weekly_bars(
     df: pd.DataFrame, as_of_date: calendar_date | None = None
 ) -> pd.DataFrame:
     """Resample Friday weeks but exclude a week whose Friday has not arrived."""
-    weekly = df.set_index("date").resample("W-FRI").agg({
+    weekly = df.set_index("date").resample(WEEKLY_BAR_FREQUENCY).agg({
         "open": "first",
         "high": "max",
         "low": "min",

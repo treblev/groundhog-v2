@@ -250,6 +250,23 @@ class LangGraphClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(reason, "stock_tools_selected_by_model")
         session.call_tool.assert_not_awaited()
 
+    async def test_weekly_sma_bypass_leaves_tool_choice_to_stock_fallback(self):
+        session = SimpleNamespace(call_tool=AsyncMock())
+        question = "whats the 50 week and 200 week moving average of BTC (bitcoin) price?"
+        _, exact, _ = await _route_question(session, question)
+        self.assertEqual(exact.tool, "get_stock_moving_averages")
+
+        features, bypassed, reason = await _route_question(session, question, weekly_sma_routing_enabled=False)
+        self.assertIsNone(bypassed)
+        self.assertEqual(reason, "stock_tools_selected_by_model")
+        self.assertIn("get_stock_moving_averages", _fallback_tool_names(features))
+
+        _, other, _ = await _route_question(
+            session, "Give me my weekly health summary.", weekly_sma_routing_enabled=False,
+        )
+        self.assertEqual(other.tool, "get_weekly_health_summary")
+        session.call_tool.assert_not_awaited()
+
     async def test_routed_model_prompt_contains_evidence_but_no_schema_or_tools(self):
         class Model:
             def __init__(self):

@@ -83,14 +83,18 @@ Stock research uses a focused read-only tool set:
 | `query_stock_signals` | Latest stored or historical SMA/Supertrend observations, including indicator alignment |
 | `query_stock_prices` | Latest stored closes or historical OHLCV for one or many tickers |
 | `compare_stock_performance` | First-to-last observed close changes, rankings, ranges, volume |
+| `get_stock_moving_averages` | Weekly simple moving averages from completed Friday-ending weeks |
 | `get_stock_overview` | Price, SMA50/200, current indicator observations, recent alerts, active notes |
 | `get_stock_alert_outcomes` | Forward price changes over stored sessions, with incomplete horizons explicit |
 | `get_stock_data_coverage` | Available sources, observed date coverage, and unsupported data categories |
 
-The LLM chooses stock tools rather than a phrase-matching dispatcher. Exact
-notes remain available through `query_stock_notes`, and meaning-based notes
-through `search_documents`. Existing `get_latest_price` and market-summary
-interfaces remain available. No indicator calculations or scheduling changed.
+The LLM chooses the tool for weekly moving-average requests by default.
+Set `GROUNDHOG_ASK_WEEKLY_SMA_ROUTING_ENABLED=1` to enable the direct weekly
+SMA route. Set it to `0` or pass `--no-weekly-sma-routing` to
+`python -m scripts.ask_groundhog` to let the LLM choose. These controls apply
+when `GROUNDHOG_ASK_ROUTING_ENABLED=1`.
+The LLM chooses tools for most other stock requests. Use `query_stock_notes`
+for exact note matches and `search_documents` for meaning-based searches.
 
 Tools accept optional `period` (`2w`, `14d`, `3mo`, `1y`, `today`, `yesterday`,
 `this_week`, `last_week`, `this_month`, `last_month`, `ytd`, `all`) or explicit

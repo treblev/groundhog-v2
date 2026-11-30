@@ -16,6 +16,7 @@ class RouteId(StrEnum):
     STOCK_ALERT_EXACT = "stock_alert_exact"
     WORKOUT_SEMANTIC = "workout_semantic"
     LATEST_PRICE = "latest_price"
+    WEEKLY_MOVING_AVERAGE = "weekly_moving_average"
     WEEKLY_HEALTH_SUMMARY = "weekly_health_summary"
     WEEKLY_MARKET_SUMMARY = "weekly_market_summary"
     ACTIVITY_PROGRESS = "activity_progress"
@@ -30,6 +31,7 @@ class RequestFeatures:
     start_date: str | None = None
     end_date: str | None = None
     timeframe: str | None = None
+    moving_average_periods: tuple[int, ...] = ()
     period_kind: str | None = None
     activity_type: str | None = None
     current: bool = False
@@ -71,6 +73,17 @@ _ISO_DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
 _UNDEFINED_RELATIVE_RE = re.compile(r"\b(?:recently|lately|a while ago)\b", re.IGNORECASE)
 _STOCK_HINT_RE = re.compile(
     r"\b(?:stock|stocks|ticker|tickers|share|shares|price|super\s*trend|alert|alerts|note|notes)\b",
+    re.IGNORECASE,
+)
+_SMA_RE = re.compile(r"\b(?:smas?|(?:simple\s+)?moving\s+averages?)\b", re.IGNORECASE)
+_WEEKLY_SMA_PERIODS_RE = re.compile(
+    r"\b((?:[1-9]\d{0,3}\s*-?\s*(?:weeks?\s*)?(?:,\s*(?:and\b)?|/|and\b)\s*)*"
+    r"[1-9]\d{0,3})\s*-?\s*weeks?\b",
+    re.IGNORECASE,
+)
+_WEEKLY_SMA_LABEL_RE = re.compile(
+    r"\bweekly\s+(?:smas?|(?:simple\s+)?moving\s+averages?)\s+"
+    r"([1-9]\d{0,3}(?:\s*(?:,\s*(?:and\b)?|/|and\b)\s*[1-9]\d{0,3})*)\b",
     re.IGNORECASE,
 )
 _ALERT_RE = re.compile(r"\b(?:super\s*trend|supertrend|alert|alerts|triggered|flip|flipped)\b", re.IGNORECASE)
@@ -152,6 +165,8 @@ def extract_features(
     symbols: Iterable[str],
     aliases: dict[str, str],
     reference_date: date,
+    *,
+    weekly_sma_routing_enabled: bool = True,
 ) -> RequestFeatures:
     """Extract only deterministic features; unsupported ambiguity remains explicit."""
     del reference_date  # The summary tools resolve an omitted week to the latest Saturday.
@@ -209,6 +224,23 @@ def extract_features(
             domain="weekly_market",
             operation="summary",
             end_date=dates[-1] if dates else None,
+        )
+
+    weekly_periods = None
+    if weekly_sma_routing_enabled:
+        weekly_periods = _WEEKLY_SMA_PERIODS_RE.search(question) or _WEEKLY_SMA_LABEL_RE.search(question)
+    if weekly_periods and _SMA_RE.search(question) and not re.search(
+        r"\b(?:ema|exponential|daily|\d+\s*-?\s*days?|saturday|sunday|(?:past|last)\s+\d+\s+weeks?)\b",
+        question, re.IGNORECASE,
+    ):
+        return RequestFeatures(
+            domain="stock_moving_average",
+            operation="weekly_sma",
+            tickers=tickers,
+            end_date=end_date,
+            timeframe="weekly",
+            moving_average_periods=tuple(dict.fromkeys(map(int, re.findall(r"\d+", weekly_periods[1])))),
+            undefined_relative_date=undefined_relative_date or len(dates) > 1,
         )
 
     if _LATEST_PRICE_RE.search(question):
@@ -273,6 +305,17 @@ def extract_features(
         )
 
     return RequestFeatures(undefined_relative_date=undefined_relative_date)
+
+
+def _weekly_moving_average_arguments(features: RequestFeatures, _question: str) -> dict:
+    arguments = {
+        "ticker": features.tickers[0],
+        "timeframe": "weekly",
+        "periods": list(features.moving_average_periods),
+    }
+    if features.end_date:
+        arguments["as_of"] = features.end_date
+    return arguments
 
 
 def _latest_price_arguments(features: RequestFeatures, _question: str) -> dict:
@@ -375,6 +418,17 @@ ROUTE_REGISTRY: tuple[RouteSpec, ...] = (
         "get_weekly_market_summary",
         _weekly_summary_arguments,
         "Describe Bitcoin's weekly price trend, its latest Supertrend state as of week end, and the important alert balance and flips.",
+    ),
+    RouteSpec(
+        RouteId.WEEKLY_MOVING_AVERAGE,
+        "stock_moving_average",
+        "weekly_sma",
+        "get_stock_moving_averages",
+        _weekly_moving_average_arguments,
+        "State the simple moving average for every requested period in weeks and the last completed Friday-ending "
+        "week date. Report insufficient history explicitly with the available sample count. Use only these values.",
+        minimum_tickers=1,
+        maximum_tickers=1,
     ),
     RouteSpec(
         RouteId.LATEST_PRICE,

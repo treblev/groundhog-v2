@@ -21,7 +21,12 @@ from mcp.types import (
     Tool,
 )
 
-from agent.stock_tools import STOCK_TOOL_SCHEMAS, dispatch_stock_tool, documented_schema
+from agent.stock_tools import (
+    STOCK_TOOL_OUTPUT_SCHEMAS,
+    STOCK_TOOL_SCHEMAS,
+    dispatch_stock_tool,
+    documented_schema,
+)
 from agent.activity_progress import activity_progress
 from agent.memory import remember, recall
 from agent.outbox import set_outbox_status
@@ -121,6 +126,7 @@ def _build_tools() -> list[Tool]:
             Tool(
                 name=name, description=_description(name),
                 input_schema=documented_schema(name, _TOOL_DOCUMENTATION[name].arguments),
+                output_schema=STOCK_TOOL_OUTPUT_SCHEMAS.get(name),
             )
             for name in STOCK_TOOL_SCHEMAS
         ],
@@ -336,12 +342,19 @@ async def _call_tool(
     try:
         if schema is not None:
             jsonschema.validate(arguments, schema)
-        return CallToolResult(content=await call_tool(params.name, arguments))
     except jsonschema.ValidationError as error:
-        message = f"Input validation error: {error.message}"
+        return CallToolResult(
+            content=[TextContent(type="text", text=f"Input validation error: {error.message}")],
+            is_error=True,
+        )
+
+    try:
+        content = await call_tool(params.name, arguments)
+        if params.name in STOCK_TOOL_OUTPUT_SCHEMAS:
+            return CallToolResult(content=content, structured_content=json.loads(content[0].text))
+        return CallToolResult(content=content)
     except Exception as error:
-        message = str(error)
-    return CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
+        return CallToolResult(content=[TextContent(type="text", text=str(error))], is_error=True)
 
 
 server = Server("groundhog", on_list_tools=_list_tools, on_call_tool=_call_tool)
