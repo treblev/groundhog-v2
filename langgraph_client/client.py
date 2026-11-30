@@ -23,8 +23,8 @@ from langchain.agents.middleware import (
 from langchain_ollama import ChatOllama
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
-from agent.stock_tools import STOCK_TOOL_SCHEMAS, documented_schema
-from mcp_server.tool_docs import load_tool_documentation
+from agent.stock_tools import STOCK_TOOL_SCHEMAS
+from mcp_server.input_schemas import INPUT_TOOLS
 from langchain.agents.middleware.types import hook_config
 from langgraph.types import Command
 from mcp.client.stdio import stdio_client, StdioServerParameters
@@ -205,181 +205,28 @@ def _make_middleware(
 
 
 def _make_tools(session: ClientSession, allowed_names: set[str] | None = None) -> list:
-    async def run_sql(query: str) -> str:
-        """Run a SQL query against the local DuckDB database."""
-        result = await session.call_tool("run_sql", {"query": query})
-        return result.content[0].text if result.content else "No result."
+    selected = _LEGACY_TOOL_NAMES if allowed_names is None else _LEGACY_TOOL_NAMES & allowed_names
 
-    async def get_latest_price(ticker: str) -> str:
-        """Get the latest closing price for a stock ticker."""
-        result = await session.call_tool("get_latest_price", {"ticker": ticker})
-        return result.content[0].text if result.content else "No result."
+    def bind(specification):
+        async def invoke(**arguments):
+            arguments = {key: value for key, value in arguments.items() if value is not None}
+            if specification.name == "search_documents":
+                arguments["domain"] = _resolve_search_domain(
+                    arguments.get("domain"), arguments.get("ticker"), arguments.get("activity_type"),
+                )
+            if specification.name == "get_activity_progress":
+                arguments.setdefault("period_kind", "weekly")
+            result = await session.call_tool(specification.name, arguments)
+            return _result_text(result)
 
-    async def query_stock_notes(
-        tickers: list[str] | None = None,
-        start_date: str | None = None,
-        end_date: str | None = None,
-        active_only: bool = True,
-        order: str = "desc",
-        limit: int = 100,
-        cursor: int = 0,
-    ) -> str:
-        """List stock notes using exact ticker, date, active-state, and paging filters."""
-        arguments = {
-            key: value
-            for key, value in {
-                "tickers": tickers,
-                "start_date": start_date,
-                "end_date": end_date,
-                "active_only": active_only,
-                "order": order,
-                "limit": limit,
-                "cursor": cursor,
-            }.items()
-            if value is not None
-        }
-        result = await session.call_tool("query_stock_notes", arguments)
-        return result.content[0].text if result.content else '{"rows":[],"count":0,"truncated":false,"next_cursor":null}'
+        return StructuredTool.from_function(
+            coroutine=invoke,
+            name=specification.name,
+            description=specification.description,
+            args_schema=specification.input_schema,
+        )
 
-    async def get_stock_symbols() -> str:
-        """Discover canonical ticker symbols actually stored across stock sources."""
-        result = await session.call_tool("get_stock_symbols", {})
-        return result.content[0].text if result.content else '{"rows":[]}'
-
-    async def get_recent_activities(limit: int = 5) -> str:
-        """Get recent Garmin activities."""
-        result = await session.call_tool("get_recent_activities", {"limit": limit})
-        return result.content[0].text if result.content else "No result."
-
-    async def get_activity_summary(start_date: str | None = None, end_date: str | None = None) -> str:
-        """Summarize activities for an optional inclusive YYYY-MM-DD date range."""
-        result = await session.call_tool("get_activity_summary", {key: value for key, value in {"start_date": start_date, "end_date": end_date}.items() if value})
-        return result.content[0].text if result.content else "No result."
-
-    async def get_sleep_summary(start_date: str | None = None, end_date: str | None = None) -> str:
-        """Summarize sleep metrics for an optional inclusive YYYY-MM-DD date range."""
-        result = await session.call_tool("get_sleep_summary", {key: value for key, value in {"start_date": start_date, "end_date": end_date}.items() if value})
-        return result.content[0].text if result.content else "No result."
-
-    async def get_workout_for_date(date: str) -> str:
-        """Get the planned workout for a YYYY-MM-DD date."""
-        result = await session.call_tool("get_workout_for_date", {"date": date})
-        return result.content[0].text if result.content else "No result."
-
-    async def search_documents(
-        query: str,
-        domain: str | None = None,
-        top_k: int = 5,
-        start_date: str | None = None,
-        end_date: str | None = None,
-        section: str | None = None,
-        structure_type: str | None = None,
-        ticker: str | None = None,
-        direction: str | None = None,
-        activity_type: str | None = None,
-        period_kind: str | None = None,
-    ) -> str:
-        """Search stored evidence by meaning. Use domain='summary' for past daily summaries and weekly reviews, including recurring themes."""
-        resolved_domain = _resolve_search_domain(domain, ticker, activity_type)
-        arguments = {
-            key: value
-            for key, value in {
-                "query": query,
-                "domain": resolved_domain,
-                "top_k": top_k,
-                "start_date": start_date,
-                "end_date": end_date,
-                "section": section,
-                "structure_type": structure_type,
-                "ticker": ticker,
-                "direction": direction,
-                "activity_type": activity_type,
-                "period_kind": period_kind,
-            }.items()
-            if value is not None
-        }
-        result = await session.call_tool("search_documents", arguments)
-        return result.content[0].text if result.content else "No result."
-
-    async def get_data_freshness() -> str:
-        """Get the latest available date for every Groundhog data source."""
-        result = await session.call_tool("get_data_freshness", {})
-        return result.content[0].text if result.content else "No result."
-
-    async def get_market_summary() -> str:
-        """Get the latest market summary, including Bitcoin price and signals."""
-        result = await session.call_tool("get_market_summary", {})
-        return result.content[0].text if result.content else "No result."
-
-    async def get_health_summary(date: str) -> str:
-        """Get health metrics (steps, avg HR, active minutes) for a specific date (YYYY-MM-DD). Use run_sql first to find the latest available date if needed."""
-        result = await session.call_tool("get_health_summary", {"date": date})
-        return result.content[0].text if result.content else "No result."
-
-    async def get_weekly_health_summary(week_end: str | None = None) -> str:
-        """Summarize health, activities, and sleep for a Sunday-through-Saturday week. week_end, when supplied, must be a Saturday in YYYY-MM-DD format."""
-        arguments = {"week_end": week_end} if week_end else {}
-        result = await session.call_tool("get_weekly_health_summary", arguments)
-        return result.content[0].text if result.content else "No result."
-
-    async def get_activity_progress(
-        period_kind: str = "weekly",
-        period_end: str | None = None,
-        activity_type: str | None = None,
-        current: bool = False,
-    ) -> str:
-        """Return exact Garmin-only activity progress facts and stored notes."""
-        arguments = {
-            key: value
-            for key, value in {
-                "period_kind": period_kind,
-                "period_end": period_end,
-                "activity_type": activity_type,
-                "current": current or None,
-            }.items()
-            if value is not None
-        }
-        result = await session.call_tool("get_activity_progress", arguments)
-        return result.content[0].text if result.content else "No result."
-
-    async def get_weekly_market_summary(week_end: str | None = None) -> str:
-        """Summarize Bitcoin's weekly trend and that week's market alerts. week_end, when supplied, must be a Saturday in YYYY-MM-DD format."""
-        arguments = {"week_end": week_end} if week_end else {}
-        result = await session.call_tool("get_weekly_market_summary", arguments)
-        return result.content[0].text if result.content else "No result."
-
-    async def remember(fact: str) -> str:
-        """Save a fact or preference to persistent memory for future recall."""
-        result = await session.call_tool("remember", {"fact": fact})
-        return result.content[0].text if result.content else "Saved."
-
-    async def recall(query: str, top_k: int = 3) -> str:
-        """Search persistent memory for the user's personal opinions, preferences, and stated beliefs."""
-        result = await session.call_tool("recall", {"query": query, "top_k": top_k})
-        return result.content[0].text if result.content else "Nothing found."
-
-    tools = [run_sql, get_latest_price, get_stock_symbols, query_stock_notes,
-             get_recent_activities, get_activity_summary, get_sleep_summary,
-             get_workout_for_date, search_documents, get_data_freshness, get_market_summary,
-             get_health_summary, get_weekly_health_summary, get_weekly_market_summary,
-             get_activity_progress,
-             remember, recall]
-    documentation = load_tool_documentation()
-    def stock_caller(tool_name):
-        async def call_stock_tool(**arguments):
-            result = await session.call_tool(tool_name, arguments)
-            return result.content[0].text if result.content else '{"rows":[]}'
-        return call_stock_tool
-
-    for name in STOCK_TOOL_SCHEMAS:
-        tools.append(StructuredTool.from_function(
-            coroutine=stock_caller(name), name=name,
-            description=documentation[name].description,
-            args_schema=documented_schema(name, documentation[name].arguments),
-        ))
-    if allowed_names is None:
-        return tools
-    return [tool for tool in tools if (getattr(tool, "name", None) or tool.__name__) in allowed_names]
+    return [bind(tool) for name, tool in INPUT_TOOLS.items() if name in selected]
 
 
 def _resolve_search_domain(
@@ -587,9 +434,11 @@ async def _prefetch_stock_notes(session: ClientSession, question: str) -> str:
             "search_documents",
             arguments,
         )
-        text = result.content[0].text if result.content else "[]"
+        text = _result_text(result, "[]")
+        data = getattr(result, "structured_content", None)
+        has_matches = bool(data["rows"]) if data is not None else _search_result_is_nonempty(text)
         label = ticker or "all active stock notes"
-        if ticker and not _search_result_is_nonempty(text):
+        if ticker and not has_matches:
             fallback = await _sql_stock_note_fallback(session, ticker)
             evidence.append(f"{label} (sql_fallback): {fallback}")
         else:
@@ -707,7 +556,10 @@ def _fallback_tool_names(features: RequestFeatures) -> set[str]:
 
 
 def _result_text(result, empty: str = "No result.") -> str:
-    return result.content[0].text if result.content else empty
+    if result.content:
+        return result.content[0].text
+    data = getattr(result, "structured_content", None)
+    return json.dumps(data) if data is not None else empty
 
 
 async def _route_question(
@@ -905,6 +757,8 @@ async def _ask_routed(
         result = await _traced_setup_tool(session, decision.tool, decision.arguments)
     except Exception as error:
         raise RoutedToolError(str(error)) from error
+    if getattr(result, "is_error", False):
+        raise RoutedToolError(_result_text(result))
     evidence = _result_text(result, '{"rows":[],"count":0,"truncated":false,"next_cursor":null}')
     model = ChatOllama(
         model=OLLAMA_SQL_MODEL,

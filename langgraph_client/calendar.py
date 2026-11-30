@@ -57,6 +57,9 @@ async def connect_calendar(stack, config_path, *, elicitation_callback=None):
     def bind(specification):
         async def invoke(**arguments):
             result = await session.call_tool(specification.name, arguments)
+            data = getattr(result, "structured_content", None)
+            if data is not None:
+                return json.dumps(data, ensure_ascii=False)
             text = "\n".join(block.text for block in result.content if hasattr(block, "text"))
             return text or json.dumps({"status": "error", "message": "Calendar service returned no result."})
         return StructuredTool.from_function(

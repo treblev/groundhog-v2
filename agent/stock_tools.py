@@ -461,13 +461,6 @@ STOCK_TOOL_OUTPUT_SCHEMAS = {
 }
 
 
-def documented_schema(name, descriptions):
-    schema = deepcopy(STOCK_TOOL_SCHEMAS[name])
-    for argument, description in descriptions.items():
-        schema["properties"][argument]["description"] = description
-    return schema
-
-
 def dispatch_stock_tool(con, name, args):
     Draft202012Validator(STOCK_TOOL_SCHEMAS[name]).validate(args)
     result = {

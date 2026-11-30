@@ -17,6 +17,11 @@ def _embed(text: str) -> list[float]:
 
 
 def remember(con: duckdb.DuckDBPyConnection, fact: str) -> str:
+    store_fact(con, fact)
+    return f"Remembered: {fact}"
+
+
+def store_fact(con: duckdb.DuckDBPyConnection, fact: str) -> str:
     embedding = _embed(fact)
     fact_id = hashlib.sha256(fact.encode()).hexdigest()[:16]
     con.execute(
@@ -30,10 +35,14 @@ def remember(con: duckdb.DuckDBPyConnection, fact: str) -> str:
         """,
         [fact_id, fact, embedding, OLLAMA_EMBEDDING_MODEL],
     )
-    return f"Remembered: {fact}"
+    return fact_id
 
 
 def recall(con: duckdb.DuckDBPyConnection, query: str, top_k: int = 3) -> str:
+    return format_recalled_facts(find_facts(con, query, top_k))
+
+
+def find_facts(con: duckdb.DuckDBPyConnection, query: str, top_k: int = 3) -> list[dict]:
     embedding = _embed(query)
     rows = con.execute(
         """
@@ -45,9 +54,16 @@ def recall(con: duckdb.DuckDBPyConnection, query: str, top_k: int = 3) -> str:
         """,
         [embedding, OLLAMA_EMBEDDING_MODEL, top_k],
     ).fetchall()
+    return [{"fact": fact, "score": score} for fact, score in rows]
+
+
+def format_recalled_facts(rows: list[dict]) -> str:
     if not rows:
         return "No relevant memories found."
-    return "\n".join(f"- {row[0]} (score: {row[1]:.3f})" for row in rows)
+    return "\n".join(
+        f"- {row['fact']} (score: {row['score']:.3f})" if row["score"] is not None else f"- {row['fact']}"
+        for row in rows
+    )
 
 
 def sync_memory_embeddings(
