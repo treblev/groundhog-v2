@@ -18,7 +18,7 @@ try:
     from calendar_mcp.credentials import SecretStore, _os_keyring
     from calendar_mcp.onboarding import select_calendars
     from calendar_mcp.server import approval_request, create_server
-    from calendar_mcp.service import CalendarService, event_id
+    from calendar_mcp.service import CalendarService, event_id, public_event
     from calendar_mcp.settings import CalendarConfig, Settings
     from integrations.icloud_calendar import CalendarError
     from mcp import Client, ClientSession, types
@@ -195,7 +195,7 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.settings = settings_for(self.temporary.name)
         self.service = Mock(settings=self.settings, audit=AuditLog(self.settings))
         self.service.preview.return_value = ({"operation": "create", "summary": "Synthetic event"}, {"frozen": "payload"})
-        self.service.write.return_value = {"created": True}
+        self.service.write.return_value = {"created": True, "event": public_event(event())}
         self.server = create_server(service=self.service)
         self.arguments = {"calendar_id": "personal", "request_id": "a5d74bac-39e8-4543-b335-257a148d3803",
                           "summary": "Synthetic event", "start": "2026-11-02T09:00:00-07:00", "end": "2026-11-02T10:00:00-07:00", "all_day": False}
@@ -209,6 +209,7 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(tool.annotations.read_only_hint)
         self.assertTrue(all(tool.name.startswith("calendar_") for tool in catalog.tools))
         for tool in catalog.tools:
+            self.assertEqual(tool.output_schema["type"], "object")
             self.assertNotIn("approved", tool.input_schema.get("properties", {}))
             self.assertNotIn("ctx", tool.input_schema.get("properties", {}))
         self.assertTrue(next(t for t in catalog.tools if t.name == "calendar_delete_event").annotations.destructive_hint)
@@ -222,18 +223,98 @@ class CalendarProtocolTests(unittest.IsolatedAsyncioTestCase):
             return types.ElicitResult(action="accept", content={})
         async with Client(self.server, mode="legacy", elicitation_callback=approve) as session:
             result = await session.call_tool("calendar_create_event", self.arguments)
-        self.assertEqual(json.loads(result.content[0].text)["status"], "ok")
+        self.assertEqual(result.structured_content["status"], "ok")
+        self.assertEqual(result.structured_content, json.loads(result.content[0].text))
         self.assertIn("Synthetic event", requests[0])
         self.service.write.assert_called_once_with("calendar_create_event", {"frozen": "payload"}, approved=True)
         outcomes = [json.loads(line)["outcome"] for line in self.settings.audit_path.read_text().splitlines()]
         self.assertEqual(outcomes, ["requested", "approved", "succeeded"])
 
+    async def test_every_calendar_tool_returns_typed_results(self):
+        window = {"start": "2026-11-02T00:00:00-07:00", "end": "2026-11-03T00:00:00-07:00"}
+        provider = Mock()
+        provider.calendars.return_value = {"calendars": [
+            {"calendar_url": URL, "name": "Synthetic calendar", "supported_components": ["VEVENT", "VTODO"]},
+        ]}
+        provider.supported_components.return_value = ["VEVENT", "VTODO"]
+        common = {"timezone": "America/Phoenix", "window": {**window, "end_exclusive": True}, "truncated": False}
+        provider.agenda.return_value = {**common, "events": [event()], "total_count": 1}
+        provider.reminders.return_value = {**common, "reminders": [], "total_count": 0, "scope": "Synthetic scope"}
+        provider.get_event.return_value = {"event": event()}
+        provider.create_event.return_value = {"created": False, "event": event()}
+        provider.update_event.return_value = {"updated": True, "event": event(summary="Updated event")}
+        provider.delete_event.side_effect = [{"deleted": True, "uid": "synthetic-uid"},
+                                             {"deleted": False, "status": "not_found"}]
+
+        @contextmanager
+        def factory(_settings):
+            yield provider
+
+        async def approve(_context, _params):
+            return types.ElicitResult(action="accept", content={})
+
+        server = create_server(service=CalendarService(self.settings, provider_factory=factory))
+        selected = {"calendar_id": "personal"}
+        single = {**selected, "event_id": event_id(event()["event_url"])}
+        change = {**single, "etag": '"v1"'}
+
+        async def call(client, name, arguments):
+            result = await client.call_tool(name, arguments)
+            self.assertFalse(result.is_error, result.content[0].text)
+            self.assertEqual(result.structured_content, json.loads(result.content[0].text))
+            return result.structured_content
+
+        async with Client(server, mode="2026-07-28") as client:
+            self.assertTrue((await call(client, "calendar_list", {}))["calendars"][0]["write_enabled"])
+            agenda = await call(client, "calendar_agenda", {**window, "calendar_ids": ["personal"]})
+            self.assertEqual(len(agenda["events"]), 1)
+            self.assertTrue(agenda["reminders_checked"])
+            self.assertEqual((await call(client, "calendar_events", {**window, **selected}))["total_count"], 1)
+            self.assertEqual((await call(client, "calendar_reminders", {**window, **selected}))["reminders"], [])
+            self.assertNotIn("description", (await call(client, "calendar_get_event", single))["event"])
+            event_with_notes = await call(client, "calendar_get_event", {**single, "include_description": True})
+            self.assertEqual(event_with_notes["event"]["description"], "Private notes")
+            availability = await call(client, "calendar_find_free_slots", {**window, "duration_minutes": 60})
+            self.assertTrue(availability["slots"])
+            blocked = await call(client, "calendar_create_event", self.arguments)
+            self.assertEqual(blocked["status"], "approval_required")
+            provider.create_event.assert_not_called()
+
+        async with Client(server, mode="legacy", elicitation_callback=approve) as client:
+            self.assertFalse((await call(client, "calendar_create_event", self.arguments))["created"])
+            updated = await call(client, "calendar_update_event", {**change, "summary": "Updated event"})
+            self.assertEqual(updated["event"]["summary"], "Updated event")
+            self.assertTrue((await call(client, "calendar_delete_event", change))["deleted"])
+            self.assertEqual(await call(client, "calendar_delete_event", change), {"deleted": False, "status": "not_found"})
+
+    async def test_invalid_agenda_limit_is_rejected_before_service_read(self):
+        async with Client(self.server, mode="legacy") as client:
+            result = await client.call_tool("calendar_agenda", {
+                "start": "2026-11-03T00:00:00-07:00", "end": "2026-11-04T00:00:00-07:00", "limit": 501,
+            })
+        self.assertTrue(result.is_error)
+        self.service.read.assert_not_called()
+
     async def test_agenda_and_reminder_reads_reach_service_without_approval(self):
-        self.service.read.return_value = {"reminders_checked": True, "reminder_count": 1}
         window = {"start": "2026-11-03T00:00:00-07:00", "end": "2026-11-04T00:00:00-07:00"}
+        reminder = {
+            "reminder_id": "synthetic-reminder", "uid": "task-1", "summary": "Synthetic task",
+            "start": None, "due": "2026-11-03", "scheduled_at": "2026-11-03", "schedule_basis": "due",
+            "all_day": True, "status": "NEEDS-ACTION", "recurring": False,
+        }
+        common = {"timezone": "America/Phoenix", "window": {**window, "end_exclusive": True}, "truncated": False}
+        self.service.read.side_effect = [
+            {
+                **common, "events": [], "reminders": [{"calendar_id": "personal", **reminder}],
+                "event_count": 0, "reminder_count": 1, "events_checked": False,
+                "reminders_checked": True, "sources": [], "reminder_scope": "Synthetic scope",
+            },
+            {"calendar_id": "personal", "reminders": [reminder], "total_count": 1, "scope": "Synthetic scope", **common},
+        ]
         async with Client(self.server, mode="legacy") as session:
             agenda = await session.call_tool("calendar_agenda", window)
-            self.assertEqual(json.loads(agenda.content[0].text)["reminder_count"], 1)
+            self.assertEqual(agenda.structured_content["reminder_count"], 1)
+            self.assertEqual(agenda.structured_content, json.loads(agenda.content[0].text))
             self.service.read.assert_called_with("calendar_agenda", {**window, "calendar_ids": None, "limit": 100})
             result = await session.call_tool("calendar_reminders", {**window, "calendar_id": "personal"})
             self.assertEqual(json.loads(result.content[0].text)["status"], "ok")
@@ -395,7 +476,9 @@ class CalendarStdioApprovalTests(unittest.IsolatedAsyncioTestCase):
 
     def response(self, result):
         self.assertFalse(result.is_error, result.content)
-        return json.loads(result.content[0].text)
+        data = json.loads(result.content[0].text)
+        self.assertEqual(result.structured_content, data)
+        return data
 
     async def test_legacy_stdio_approval_still_uses_the_callback(self):
         async def accept(_context, params):
@@ -540,7 +623,10 @@ def load(_calendar, _url):
 def record_write(operation, arguments):
     with (root / "writes.jsonl").open("a") as stream:
         stream.write(json.dumps({"operation": operation, "arguments": arguments}) + "\\n")
-    return {}
+    if operation == "delete":
+        return {"deleted": True, "uid": "synthetic-uid"}
+    updated = event(summary=arguments["summary"])
+    return {"created" if operation == "create" else "updated": True, "event": updated}
 
 settings = settings_for(root)
 provider = Mock()

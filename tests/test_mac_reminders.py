@@ -62,24 +62,31 @@ class MacReminderTests(unittest.TestCase):
 
 @unittest.skipIf(create_server is None, "Install requirements-calendar.txt")
 class MacReminderProtocolTests(unittest.IsolatedAsyncioTestCase):
-    async def test_agenda_text_result_is_readable_by_the_node_relay(self):
+    async def test_agenda_result_is_readable_by_the_node_relay(self):
         expected = {
             "status": "ok", "reminders": [], "timezone": "America/Phoenix",
-            "window": {**WINDOW, "end_exclusive": True},
+            "window": {**WINDOW, "end_exclusive": True}, "total_count": 0, "truncated": False,
+            "scope": "Synthetic scope", "source": "Synthetic source",
         }
         with patch("calendar_mcp.mac_reminders.read_reminders", return_value=expected):
             async with Client(create_server("/approved/remindctl"), mode="legacy") as session:
                 result = await session.call_tool("apple_reminders_agenda", {**WINDOW, "timezone": "America/Phoenix"})
-        response = {"ok": True, "payload": result.model_dump(by_alias=True, exclude_none=True)}
+        self.assertEqual(result.structured_content, expected)
+        self.assertEqual(json.loads(result.content[0].text), expected)
+        payload = result.model_dump(by_alias=True, exclude_none=True)
         reader = NodeReminderReader(CONFIG, "America/Phoenix")
-        with patch("calendar_mcp.reminder_node.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=json.dumps(response))):
-            self.assertEqual(reader(**WINDOW, limit=100), expected)
+        for relay_payload in (payload, {"content": payload["content"]}):
+            response = {"ok": True, "payload": relay_payload}
+            with patch("calendar_mcp.reminder_node.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=json.dumps(response))):
+                self.assertEqual(reader(**WINDOW, limit=100), expected)
 
     async def test_only_read_tool_is_exposed_and_permission_errors_remain_errors(self):
         async with Client(create_server("/approved/remindctl"), mode="legacy") as session:
             catalog = await session.list_tools()
             self.assertEqual([t.name for t in catalog.tools], ["apple_reminders_agenda"])
             self.assertTrue(catalog.tools[0].annotations.read_only_hint)
+            self.assertEqual(catalog.tools[0].output_schema["type"], "object")
+            self.assertEqual(catalog.tools[0].input_schema["properties"]["limit"]["maximum"], 500)
             with patch("calendar_mcp.mac_reminders.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout="")):
                 result = await session.call_tool("apple_reminders_agenda", {**WINDOW, "timezone": "America/Phoenix"})
             self.assertTrue(result.is_error)

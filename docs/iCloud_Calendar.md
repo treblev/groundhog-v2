@@ -272,6 +272,9 @@ expiry, and complete preview visibility passed. This check sends no Telegram
 messages and makes no iCloud requests. Live Telegram delivery and owner responses
 still need an end-to-end check after account setup. A runtime that cannot present
 confirmation can still read calendars; writes return `approval_required`.
+Calendar writes use `elicitation/create` with legacy clients and an MCP
+`input_required` continuation with protocol revision 2026-07-28. In both
+cases, the tool publishes an output schema for its final result.
 
 The isolated renderer check lives in `scripts/check_calendar_mcp_approval.mjs`.
 It reads an elicitation request as JSON from stdin, accepts `--openclaw-root`,
