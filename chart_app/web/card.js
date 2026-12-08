@@ -1,0 +1,272 @@
+import { App } from "@modelcontextprotocol/ext-apps";
+import {
+  createChart,
+  CandlestickSeries,
+  LineSeries,
+  HistogramSeries,
+  createSeriesMarkers,
+} from "lightweight-charts";
+
+const el = (id) => document.getElementById(id);
+const chart = createChart(el("plot"), {
+  autoSize: true,
+  layout: { background: { color: "#10181c" }, textColor: "#b0bfbd" },
+  grid: { vertLines: { color: "#1c292f" }, horzLines: { color: "#223137" } },
+  timeScale: { borderColor: "#45555b" },
+});
+const candles = chart.addSeries(CandlestickSeries, {
+  upColor: "#78cfb7",
+  downColor: "#ed937f",
+  borderVisible: false,
+  wickUpColor: "#78cfb7",
+  wickDownColor: "#ed937f",
+});
+const closes = chart.addSeries(LineSeries, {
+  color: "#b5c8ea",
+  lineWidth: 2,
+  priceLineVisible: false,
+});
+const volume = chart.addSeries(HistogramSeries, {
+  priceScaleId: "volume",
+  color: "#47666b",
+  priceFormat: { type: "volume" },
+  lastValueVisible: false,
+  priceLineVisible: false,
+});
+chart
+  .priceScale("volume")
+  .applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
+chart
+  .priceScale("right")
+  .applyOptions({ scaleMargins: { top: 0.08, bottom: 0.22 } });
+const overlays = {};
+for (const [name, color] of [
+  ["sma50", "#f1c178"],
+  ["sma200", "#aea1e6"],
+]) {
+  overlays[name] = chart.addSeries(LineSeries, {
+    color,
+    lineWidth: 1,
+    priceLineVisible: false,
+    lastValueVisible: false,
+  });
+  el(name).onchange = () =>
+    overlays[name].applyOptions({ visible: el(name).checked });
+}
+const candleMarkers = createSeriesMarkers(candles),
+  closeMarkers = createSeriesMarkers(closes);
+const app = new App({ name: "groundhog-chart", version: "1" }, {});
+let state,
+  bars = new Map(),
+  requestNumber = 0;
+const complete = (b) => [b.open, b.high, b.low].every((v) => v != null);
+const point = (b, value) =>
+  value == null ? { time: b.time } : { time: b.time, value };
+function quote(b) {
+  el("quote").textContent = b
+    ? [
+        b.time,
+        ...["open", "high", "low", "close", "volume"].map(
+          (k) =>
+            k[0].toUpperCase() + " " + (b[k]?.toLocaleString("en-US") ?? "—"),
+        ),
+      ].join("   ")
+    : "";
+}
+function selectAlert(time) {
+  const alert = state?.alerts.find((a) => a.time === time);
+  el("detail").textContent = alert ? alert.time + " · " + alert.message : "";
+  el("alerts").value = alert?.time ?? "";
+}
+function display(result) {
+  if (result.isError) {
+    const message = result.content[0].text;
+    el("message").textContent = message;
+    return;
+  }
+  state = result.structuredContent;
+  el("ticker").value = state.ticker;
+  el("interval").value = state.timeframe;
+  el("period").value = state.period;
+  el("heading").textContent = state.ticker;
+  highlightSelection();
+  el("fresh").textContent = state.latest
+    ? "Latest stored bar · " + state.latest
+    : "";
+  el("message").textContent = state.bars.length
+    ? ""
+    : state.latest ? "No completed bars in this range." : "No stored prices for " + state.ticker + ".";
+  bars = new Map(state.bars.map((b) => [b.time, b]));
+  candles.setData(state.bars.map((b) => (complete(b) ? b : { time: b.time })));
+  closes.setData(state.bars.map((b) => point(b, complete(b) ? null : b.close)));
+  el("closeLabel").textContent = state.bars.some((b) => !complete(b))
+    ? "Blue line · Close-only history"
+    : "";
+  volume.setData(state.bars.map((b) => point(b, b.volume)));
+  for (const name in overlays)
+    overlays[name].setData(state.bars.map((b) => point(b, b[name])));
+  const markers = state.alerts.map((a) => ({
+    time: a.time,
+    position: a.direction === "bullish" ? "belowBar" : "aboveBar",
+    shape: a.direction === "bullish" ? "arrowUp" : "arrowDown",
+    color: a.direction === "bullish" ? "#92e6ce" : "#ffa494",
+  }));
+  candleMarkers.setMarkers(markers.filter((m) => complete(bars.get(m.time))));
+  closeMarkers.setMarkers(markers.filter((m) => !complete(bars.get(m.time))));
+  el("alerts").replaceChildren(
+    new Option(markers.length ? "Select an alert" : "None in range", ""),
+    ...state.alerts.map(
+      (a) => new Option(a.time + " · " + a.direction, a.time),
+    ),
+  );
+  selectAlert("");
+  quote(state.bars.at(-1));
+  chart.timeScale().fitContent();
+}
+async function reload() {
+  const id = ++requestNumber;
+  el("message").textContent = "Loading…";
+  try {
+    const r = await app.callServerTool({
+      name: "show_chart",
+      arguments: {
+        ticker: el("ticker").value,
+        timeframe: el("interval").value,
+        period: el("period").value,
+      },
+    });
+    if (id === requestNumber) display(r);
+  } catch (e) {
+    if (id === requestNumber) el("message").textContent = e.message;
+  }
+}
+el("controls").onsubmit = (e) => {
+  e.preventDefault();
+  reload();
+};
+el("interval").onchange = el("period").onchange = reload;
+el("alerts").onchange = () => selectAlert(el("alerts").value);
+chart.subscribeClick((e) => selectAlert(e.time));
+chart.subscribeCrosshairMove((e) =>
+  quote(bars.get(e.time) ?? state?.bars.at(-1)),
+);
+app.ontoolinput = (p) => {
+  if (p.arguments?.ticker) el("ticker").value = p.arguments.ticker;
+};
+app.ontoolresult = display;
+function highlightSelection() {
+  for (const button of el("watchlist").querySelectorAll("[data-symbol]"))
+    button.setAttribute("aria-current", String(button.dataset.symbol === state?.ticker));
+}
+
+function renderWatchlist(symbols) {
+  el("symbols").replaceChildren(...symbols.map(s => new Option(s, s)));
+  el("watchlist").replaceChildren();
+  for (const ticker of symbols) {
+    const row = document.createElement("div");
+    row.className = "watch-row";
+    const select = document.createElement("button");
+    select.textContent = select.dataset.symbol = ticker;
+    select.onclick = () => { el("ticker").value = ticker; reload(); };
+    const remove = document.createElement("button");
+    remove.className = "remove-symbol";
+    remove.textContent = "×";
+    remove.title = "Remove " + ticker;
+    remove.setAttribute("aria-label", remove.title);
+    remove.onclick = () => editWatchlist("remove", ticker);
+    row.append(select, remove);
+    el("watchlist").append(row);
+  }
+  highlightSelection();
+  el("list-status").textContent = symbols.length ? "" : "Your watchlist is empty.";
+}
+
+let editing = false;
+async function editWatchlist(action, ticker) {
+  if (editing) return;
+  editing = true;
+  try {
+    const result = await app.callServerTool({name:"edit_chart_watchlist", arguments:{action,ticker}});
+    if (result.isError) throw Error(result.content[0].text);
+    renderWatchlist(result.structuredContent.symbols);
+    if (action === "add") {
+      el("new-symbol").value = "";
+      el("ticker").value = ticker.trim().toUpperCase();
+      reload();
+    }
+  } catch (err) {
+    el("list-status").textContent = err.message;
+  } finally {
+    editing = false;
+  }
+}
+
+const symbolInput = el("new-symbol");
+const matches = el("symbol-matches");
+let trackedSymbols = [];
+let activeOption = -1;
+
+function closeMatches() {
+  matches.hidden = true;
+  symbolInput.setAttribute("aria-expanded", "false");
+  symbolInput.removeAttribute("aria-activedescendant");
+  activeOption = -1;
+}
+
+function suggestSymbols() {
+  closeMatches();
+  const prefix = symbolInput.value.trim().toUpperCase();
+  const tickers = prefix ? trackedSymbols.filter(symbol => symbol.startsWith(prefix)) : [];
+  matches.replaceChildren(...tickers.map((ticker, index) => {
+    const option = document.createElement("div");
+    option.id = "symbol-match-" + index;
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    option.textContent = ticker;
+    option.onmousedown = event => event.preventDefault();
+    option.onclick = () => chooseSymbol(ticker);
+    return option;
+  }));
+  matches.hidden = tickers.length === 0;
+  symbolInput.setAttribute("aria-expanded", String(!matches.hidden));
+}
+
+function chooseSymbol(ticker) {
+  symbolInput.value = ticker;
+  closeMatches();
+  editWatchlist("add", ticker);
+}
+
+symbolInput.oninput = symbolInput.onfocus = suggestSymbols;
+symbolInput.onblur = closeMatches;
+symbolInput.onkeydown = event => {
+  if (event.key === "Escape") return closeMatches();
+  if (matches.hidden) return;
+  if (event.key === "Enter" && activeOption >= 0) {
+    event.preventDefault();
+    chooseSymbol(matches.children[activeOption].textContent);
+    return;
+  }
+  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  event.preventDefault();
+  const count = matches.children.length;
+  if (activeOption >= 0) matches.children[activeOption].setAttribute("aria-selected", "false");
+  activeOption = event.key === "ArrowDown" ? (activeOption + 1) % count
+    : (activeOption <= 0 ? count - 1 : activeOption - 1);
+  const option = matches.children[activeOption];
+  option.setAttribute("aria-selected", "true");
+  symbolInput.setAttribute("aria-activedescendant", option.id);
+  option.scrollIntoView({block:"nearest"});
+};
+
+el("add-symbol").onsubmit = event => {
+  event.preventDefault();
+  chooseSymbol(symbolInput.value);
+};
+app.connect().then(async () => {
+  const result = await app.callServerTool({ name:"list_chart_symbols", arguments:{} });
+  if (result.isError) throw Error(result.content[0].text);
+  trackedSymbols = result.structuredContent.trackedSymbols ?? [];
+  if (document.activeElement === symbolInput) suggestSymbols();
+  renderWatchlist(result.structuredContent.symbols);
+}).catch(err => { el("list-status").textContent = err.message; });

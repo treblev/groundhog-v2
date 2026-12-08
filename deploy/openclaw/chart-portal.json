@@ -1,0 +1,9 @@
+{
+  "portals": [{
+    "name": "groundhog-tradingview",
+    "title": "Groundhog TradingView",
+    "command": "systemctl --user start groundhog-chart.service",
+    "port": 8080,
+    "path": "/groundhog/tradingview/chart"
+  }]
+}
