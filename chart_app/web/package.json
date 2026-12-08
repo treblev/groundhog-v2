@@ -1,0 +1,12 @@
+{
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "esbuild": "0.28.2",
+    "lightweight-charts": "5.3.0"
+  },
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

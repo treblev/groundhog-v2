@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <meta http-equiv="Content-Security-Policy" content="form-action 'none'">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Groundhog TradingView</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html {
+      color-scheme: dark;
+    }
+    body {
+      margin: 0;
+      background: #10181c;
+      color: #e5eeeb;
+      font:
+        15px Inter,
+        system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1440px;
+      margin: auto;
+      padding: clamp(16px, 3vw, 44px);
+    }
+    header,
+    .controls,
+    .legend,
+    footer {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header {
+      justify-content: space-between;
+      border-bottom: 1px solid #344249;
+      padding-bottom: 18px;
+    }
+    .brand {
+      font-weight: 650;
+      letter-spacing: 0.025em;
+    }
+    small,
+    footer,
+    .legend {
+      color: #aebfbe;
+    }
+    h1 {
+      font-size: clamp(32px, 5vw, 58px);
+      margin: 22px 0 10px;
+      letter-spacing: -0.045em;
+    }
+    input,
+    select,
+    button {
+      background: #1c2a31;
+      border: 1px solid #506168;
+      border-radius: 5px;
+      padding: 7px;
+      color: inherit;
+      font: inherit;
+    }
+    input[list] {
+      width: 9em;
+    }
+    button {
+      cursor: pointer;
+    }
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .controls {
+      padding-bottom: 12px;
+    }
+    .legend {
+      font:
+        13px ui-monospace,
+        monospace;
+      min-height: 32px;
+    }
+    #plot {
+      height: clamp(280px, 55vh, 640px);
+    }
+    #message {
+      color: #ffd08e;
+    }
+    footer {
+      justify-content: space-between;
+      padding-top: 12px;
+    }
+    a {
+      color: #adddce;
+    }
+    .signals {
+      margin: 14px 0;
+    }
+    output {
+      display: block;
+      min-height: 24px;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid #92e6ce;
+    }
+    .workspace { display:grid; grid-template-columns:minmax(0,1fr) clamp(210px,21vw,290px); gap:24px; }
+    .chart-panel { min-width:0; }
+    aside { border-left:1px solid #344249; padding:18px 0 0 18px; }
+    aside h2 { font-size:18px; margin:4px 0 14px; }
+    #add-symbol,.watch-row { display:flex; gap:6px; }
+    .symbol-picker { position:relative; flex:1; min-width:0; }
+    #symbol-matches { position:absolute; z-index:2; width:100%; max-height:14rem; overflow:auto; background:#1c2a31; border:1px solid #506168; border-radius:5px; }
+    #symbol-matches [role=option] { padding:7px; cursor:pointer; }
+    #symbol-matches [aria-selected=true], #symbol-matches [role=option]:hover { background:#29443e; color:#a0e6d3; }
+    #add-symbol input { min-width:0; width:100%; text-transform:uppercase; }
+    #add-symbol button { white-space:nowrap; color:#a0e6d3; }
+    #list-status { color:#ffd08e; margin:8px 0; }
+    .watch-row { padding:3px 0; border-bottom:1px solid #2b383e; }
+    .watch-row button { background:transparent; border:0; }
+    .watch-row button:first-child { flex:1; text-align:left; font-weight:600; }
+    .watch-row button[aria-current=true] { color:#92e6ce; background:#203934; }
+    .watch-row button:hover { background:#29383c; }
+    .remove-symbol { color:#acb9bd; }
+    @media(max-width:650px){ .workspace{grid-template-columns:minmax(0,1fr);gap:4px} aside{border-left:0;border-top:1px solid #344249;padding:12px 0} }
+  </style>
+  <main>
+    <header>
+      <span class="brand">Groundhog TradingView</span><small id="fresh"></small>
+    </header>
+    <div class="workspace"><section class="chart-panel" aria-label="Chart">
+    <h1 id="heading">Market chart</h1>
+    <form class="controls" id="controls">
+      <label
+        >Ticker
+        <input
+          id="ticker"
+          list="symbols"
+          value="MNDY"
+          autocomplete="off" /></label
+      ><datalist id="symbols"></datalist>
+      <label
+        >Interval
+        <select id="interval">
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+        </select></label
+      >
+      <label
+        >Range
+        <select id="period">
+          <option>3mo</option>
+          <option>6mo</option>
+          <option selected>1y</option>
+          <option>3y</option>
+          <option>all</option>
+        </select></label
+      ><button>Load chart</button>
+    </form>
+    <div class="controls">
+      <label><input type="checkbox" checked id="sma50" /> SMA 50</label
+      ><label><input type="checkbox" checked id="sma200" /> SMA 200</label
+      ><small id="closeLabel"></small>
+    </div>
+    <div id="message" role="status"></div>
+    <div id="quote" class="legend"></div>
+    <div id="plot" aria-label="Price and volume chart"></div>
+    <div class="signals">
+      <label
+        >Supertrend alerts
+        <select id="alerts"></select></label
+      ><output id="detail"></output>
+    </div>
+    </section>
+    <aside aria-labelledby="watchlist-title">
+      <h2 id="watchlist-title">Watchlist</h2>
+      <form id="add-symbol">
+        <div class="symbol-picker">
+          <input id="new-symbol" role="combobox" aria-label="Symbol to add" aria-autocomplete="list" aria-controls="symbol-matches" aria-expanded="false" placeholder="Symbol" maxlength="24" autocomplete="off" required>
+          <div id="symbol-matches" role="listbox" aria-label="Tracked tickers" hidden></div>
+        </div>
+        <button>Add symbol</button>
+      </form>
+      <div id="list-status" role="status"></div>
+      <nav id="watchlist" aria-label="Personal watchlist"></nav>
+    </aside></div>
+    <footer>
+      <small>Groundhog · End-of-day market data</small
+      ><a href="https://www.tradingview.com/" target="_blank" rel="noopener"
+        >TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</a
+      >
+    </footer>
+  </main>
+  <!-- bundle -->
+</html>

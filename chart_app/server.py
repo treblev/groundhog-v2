@@ -1,0 +1,98 @@
+"""Serve the chart-only MCP endpoint and its browser host."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import ipaddress
+import os
+from urllib.parse import urlsplit
+from typing import Literal
+
+import uvicorn
+from mcp.server.apps import Apps
+from mcp.server.mcpserver import MCPServer
+from mcp_types import CallToolResult, TextContent, ToolAnnotations
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import FileResponse, PlainTextResponse
+
+from chart_app.data import INITIAL_WATCHLIST, Period, Timeframe, load_chart
+from chart_app.watchlist import watchlist
+from config.database import DatabaseLockTimeout
+from config.settings import load_watchlist
+
+ROOT = "/groundhog/tradingview"
+RESOURCE = "ui://groundhog/tradingview/chart.html"
+BUILD = Path(__file__).with_name("web") / "dist"
+READ_ONLY = ToolAnnotations(read_only_hint=True)
+
+
+def result(summary, payload=None, *, error=False):
+    return CallToolResult(content=[TextContent(type="text", text=summary)],
+                          structured_content=payload, is_error=error)
+
+
+def create_app():
+    apps = Apps()
+    apps.add_html_resource(RESOURCE, (BUILD / "card.html").read_text(), title="Groundhog TradingView")
+
+    @apps.tool(resource_uri=RESOURCE, annotations=READ_ONLY)
+    def show_chart(ticker: str = INITIAL_WATCHLIST[0], timeframe: Timeframe = "daily", period: Period = "1y") -> CallToolResult:
+        """Show stored candles, moving averages and recorded Supertrend alerts."""
+        try:
+            data = load_chart(ticker, timeframe, period)
+        except ValueError as exc:
+            return result(str(exc), error=True)
+        except DatabaseLockTimeout:
+            return result("Database busy. Retry in a moment.", error=True)
+        if data["latest"] is None:
+            return result(f"No stored prices for {data['ticker']}.", data)
+        return result(f"{data['ticker']} · {len(data['bars'])} {timeframe} bars. Latest stored price {data['latest']}.", data)
+
+    server = MCPServer("Groundhog TradingView", extensions=[apps])
+
+    @server.tool(annotations=READ_ONLY)
+    def list_chart_symbols() -> CallToolResult:
+        """Return the personal chart watchlist and tracked symbols for autocomplete."""
+        tickers = watchlist()
+        tracked = sorted({symbol for symbol, _ in load_watchlist()})
+        return result(", ".join(tickers), {"symbols": tickers, "trackedSymbols": tracked})
+
+    @server.tool(meta={"ui": {"visibility": ["app"]}})
+    def edit_chart_watchlist(action: Literal["add", "remove"], ticker: str) -> CallToolResult:
+        """Add or remove a ticker in the shared chart sidebar."""
+        try:
+            tickers = watchlist(action, ticker)
+        except ValueError as exc:
+            return result(str(exc), error=True)
+        return result("Watchlist updated.", {"symbols": tickers})
+
+    @server.custom_route(ROOT + "/chart", methods=["GET"])
+    @server.custom_route(ROOT + "/chart/{ticker}", methods=["GET"])
+    async def page(request):
+        return FileResponse(BUILD / "host.html")
+
+    @server.custom_route(ROOT + "/host.js", methods=["GET"])
+    async def script(request):
+        return FileResponse(BUILD / "host.js", media_type="text/javascript")
+
+    app = server.streamable_http_app(streamable_http_path=ROOT + "/mcp", stateless_http=True,
+                                     json_response=True, host="0.0.0.0")
+    trusted = ipaddress.ip_network(os.environ.get("GROUNDHOG_CHART_SUBNET", "127.0.0.0/8"))
+    hosts = {"localhost", "127.0.0.1", "::1", *os.environ.get("GROUNDHOG_CHART_HOSTS", "").split(",")}
+
+    async def lan_only(request, call_next):
+        peer = ipaddress.ip_address(request.client.host)
+        origin = request.headers.get("origin")
+        if (not (peer.is_loopback or peer in trusted) or request.url.hostname not in hosts
+                or (origin and urlsplit(origin).hostname not in hosts)):
+            return PlainTextResponse("Access denied", status_code=403)
+        return await call_next(request)
+
+    app.add_middleware(BaseHTTPMiddleware, dispatch=lan_only)
+    return app
+
+
+if __name__ == "__main__":
+    uvicorn.run(create_app(), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")),
+                proxy_headers=False)
