@@ -17,6 +17,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import FileResponse, PlainTextResponse
 
 from chart_app.data import INITIAL_WATCHLIST, Period, Timeframe, load_chart
+from chart_app.stock_alerts import list_stock_alerts
 from chart_app.watchlist import watchlist
 from config.database import DatabaseLockTimeout
 from config.settings import load_watchlist
@@ -50,6 +51,15 @@ def create_app():
         return result(f"{data['ticker']} · {len(data['bars'])} {timeframe} bars. Latest stored price {data['latest']}.", data)
 
     server = MCPServer("Groundhog TradingView", extensions=[apps])
+
+    @server.tool(annotations=READ_ONLY, meta={"ui": {"visibility": ["app"]}})
+    def list_chart_alerts(before: str | None = None) -> CallToolResult:
+        """List weekday stock alerts from the same events used by Telegram."""
+        try:
+            data = list_stock_alerts(before)
+        except DatabaseLockTimeout:
+            return result("Database busy. Try again in a moment.", error=True)
+        return result(f"{len(data['alerts'])} stock alerts.", data)
 
     @server.tool(annotations=READ_ONLY)
     def list_chart_symbols() -> CallToolResult:

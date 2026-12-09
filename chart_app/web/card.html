@@ -127,11 +127,48 @@
     .watch-row button[aria-current=true] { color:#92e6ce; background:#203934; }
     .watch-row button:hover { background:#29383c; }
     .remove-symbol { color:#acb9bd; }
+    .header-actions, .stock-alert-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+    .header-actions button { color: #adddce; }
+    .stock-alert-feed {
+      margin: 18px 0 12px;
+      scroll-margin-top: 16px;
+      padding: clamp(14px, 3vw, 24px);
+      border: 1px solid #344249;
+      border-radius: 8px;
+      background: #151f24;
+    }
+    .stock-alert-heading { justify-content: space-between; }
+    .stock-alert-heading h2 { font-size: 20px; margin: 0; }
+    .stock-alert-feed button { min-height: 36px; }
+    .stock-alert-feed button[aria-disabled=true] { opacity: .7; cursor: wait; }
+    #stock-alert-items { list-style: none; margin: 12px 0 0; padding: 0; }
+    #stock-alert-items:empty { margin: 0; }
+    #stock-alert-items li { border-top: 1px solid #344249; padding: 11px 0; }
+    .stock-alert-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; }
+    .stock-alert-ticker { letter-spacing: .025em; }
+    .stock-alert-type { font-size: 14px; }
+    .stock-alert-type[data-direction=bullish] { color: #adddce; }
+    .stock-alert-type[data-direction=bearish] { color: #ffb2a4; }
+    .stock-alert-date { color: #aebfbe; margin-inline-start: auto; font: 13px ui-monospace, monospace; }
+    .stock-alert-message { color: #c3d0cd; margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #stock-alert-status { color: #c3d0cd; margin: 12px 0 0; }
+    #stock-alert-status:empty { margin: 0; }
+    #older-stock-alerts { margin-top: 10px; }
+    @media(max-width:400px){ .stock-alert-date{margin-inline-start:0} }
     @media(max-width:650px){ .workspace{grid-template-columns:minmax(0,1fr);gap:4px} aside{border-left:0;border-top:1px solid #344249;padding:12px 0} }
   </style>
   <main>
     <header>
-      <span class="brand">Groundhog TradingView</span><small id="fresh"></small>
+      <span class="brand">Groundhog TradingView</span>
+      <div class="header-actions">
+        <small id="fresh"></small>
+        <button type="button" id="jump-to-stock-alerts" aria-controls="stock-alert-feed">Stock alerts</button>
+      </div>
     </header>
     <div class="workspace"><section class="chart-panel" aria-label="Chart">
     <h1 id="heading">Market chart</h1>
@@ -189,6 +226,15 @@
       <div id="list-status" role="status"></div>
       <nav id="watchlist" aria-label="Personal watchlist"></nav>
     </aside></div>
+    <section id="stock-alert-feed" class="stock-alert-feed" aria-labelledby="stock-alert-title">
+      <div class="stock-alert-heading">
+        <h2 id="stock-alert-title" tabindex="-1">Stock alerts</h2>
+        <button type="button" id="refresh-stock-alerts">Refresh alerts</button>
+      </div>
+      <ol id="stock-alert-items" role="list"></ol>
+      <p id="stock-alert-status" role="status"></p>
+      <button type="button" id="older-stock-alerts" hidden>Load older alerts</button>
+    </section>
     <footer>
       <small>Groundhog · End-of-day market data</small
       ><a href="https://www.tradingview.com/" target="_blank" rel="noopener"
