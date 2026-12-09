@@ -2,6 +2,8 @@
 
 Open `/groundhog/tradingview/chart` for the personal watchlist or append a ticker for a deep link. MNDY opens by default. The right sidebar starts with MNDY, ANT, WMT, and COST. Use Add symbol or the remove button beside a ticker to edit the list. Chrome and OpenClaw share the saved list. These edits affect only the chart view. The picker also accepts manually entered symbols with stored prices.
 
+Use **Stock alerts** to review weekday equity alerts across tickers. The feed reads the stored events used for Telegram, so alerts appear as soon as they are recorded. Use **Refresh alerts** to check for new alerts and **Load older alerts** to browse history.
+
 ## Build and run
 
 From a clean checkout, create the Python environment with Python 3.12 or newer and build the chart with Node.js and npm. If `python3` points to an older interpreter, use the path to your newer interpreter in the first command.

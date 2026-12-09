@@ -42,7 +42,7 @@ async function openChart() {
   );
   let lastRequest = 0;
   bridge.oncalltool = async (params) => {
-    if (!["show_chart", "list_chart_symbols", "edit_chart_watchlist"].includes(params.name))
+    if (!["show_chart", "list_chart_symbols", "edit_chart_watchlist", "list_chart_alerts"].includes(params.name))
       throw Error("Unknown chart tool");
     const sequence = params.name === "show_chart" ? ++lastRequest : 0;
     const result = await client.callTool(params);

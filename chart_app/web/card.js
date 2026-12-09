@@ -1,4 +1,5 @@
 import { App } from "@modelcontextprotocol/ext-apps";
+import { mountStockAlerts } from "./stock-alerts.js";
 import {
   createChart,
   CandlestickSeries,
@@ -263,7 +264,9 @@ el("add-symbol").onsubmit = event => {
   event.preventDefault();
   chooseSymbol(symbolInput.value);
 };
-app.connect().then(async () => {
+const connection = app.connect();
+mountStockAlerts(connection, app);
+connection.then(async () => {
   const result = await app.callServerTool({ name:"list_chart_symbols", arguments:{} });
   if (result.isError) throw Error(result.content[0].text);
   trackedSymbols = result.structuredContent.trackedSymbols ?? [];
