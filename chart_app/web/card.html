@@ -161,6 +161,13 @@
     #older-stock-alerts { margin-top: 10px; }
     @media(max-width:400px){ .stock-alert-date{margin-inline-start:0} }
     @media(max-width:650px){ .workspace{grid-template-columns:minmax(0,1fr);gap:4px} aside{border-left:0;border-top:1px solid #344249;padding:12px 0} }
+    dialog { background: #17252b; color: inherit; border: 1px solid #45555b;
+      border-radius: 12px; width: min(390px, 94vw); padding: 22px; }
+    dialog::backdrop { background: #0009; }
+    #rule-form, #rule-form label { display: grid; gap: 10px; }
+    #rule-form h2, #rule-form p { margin: 0; }
+    #rule-warning, #rule-error { color: #ffbe97; }
+    #rule-form .controls { justify-content: flex-end; }
   </style>
   <main>
     <header>
@@ -203,6 +210,27 @@
       <label><input type="checkbox" checked id="sma50" /> SMA 50</label
       ><label><input type="checkbox" checked id="sma200" /> SMA 200</label
       ><small id="closeLabel"></small>
+      <button type="button" id="add-alert" disabled>Add alert</button>
+      <small id="rule-status" role="status"></small>
+      <dialog id="rule-dialog" aria-labelledby="rule-title">
+        <form id="rule-form">
+          <h2 id="rule-title"></h2>
+          <small id="rule-close"></small>
+          <label>Daily close
+            <select id="rule-direction">
+              <option value="above">Crosses above</option>
+              <option value="below">Crosses below</option>
+            </select>
+          </label>
+          <label>Price ($)<input id="rule-level" type="number" min="0.01" step="0.01" required autofocus></label>
+          <p id="rule-warning" role="status"></p>
+          <p id="rule-error" role="alert"></p>
+          <div class="controls">
+            <button type="button" id="rule-cancel">Cancel</button>
+            <button id="rule-save">Save alert</button>
+          </div>
+        </form>
+      </dialog>
     </div>
     <div id="message" role="status"></div>
     <div id="quote" class="legend"></div>

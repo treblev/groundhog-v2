@@ -58,6 +58,17 @@ def _init_schema(con):
     """)
 
     con.execute("""
+        CREATE TABLE IF NOT EXISTS price_alert_rules (
+            id UUID PRIMARY KEY DEFAULT uuid(),
+            ticker VARCHAR NOT NULL,
+            level DECIMAL(18, 2) NOT NULL CHECK (level > 0),
+            direction VARCHAR NOT NULL CHECK (direction IN ('above', 'below')),
+            status VARCHAR NOT NULL DEFAULT 'watching',
+            activated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    con.execute("""
         CREATE TABLE IF NOT EXISTS stock_alerts (
             id VARCHAR PRIMARY KEY,
             date DATE,
