@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("GROUNDHOG_DB_PATH", ":memory:")
 
-from chart_app import data
+from chart_app import data, price_rules
 from config.database import DatabaseLockTimeout, connect
 from ingestion.schema import init_db
 
@@ -42,6 +42,7 @@ class ChartHistoryTests(unittest.TestCase):
 
     def test_completed_week_and_recorded_marker(self):
         week = data.load_chart("DEMO", "weekly", "all", as_of=date(2024, 1, 17))
+        self.assertEqual(week["latestDailyClose"], 401)
         self.assertEqual([b["time"] for b in week["bars"]], ["2024-01-05", "2024-01-12"])
         first, second = week["bars"]
         self.assertIsNone(first["open"])
@@ -49,9 +50,30 @@ class ChartHistoryTests(unittest.TestCase):
         self.assertEqual([second[k] for k in ("open", "high", "low", "close", "volume")], [7, 14, 6, 13, 350])
         self.assertEqual(week["alerts"], [{"time":"2024-01-05","direction":"bullish","message":"Weekly flip"}])
 
+    def test_price_rules_are_independent_and_validated(self):
+        self.enterContext(patch.object(price_rules, "DB_PATH", self.path))
+        self.enterContext(patch.object(price_rules, "load_watchlist", return_value=[
+            ("DEMO", "2y"), ("BTC-USD", "max"),
+        ]))
+        first = price_rules.create_rule(" demo ", "100", "above")
+        second = price_rules.create_rule("DEMO", "100.00", "below")
+        self.assertNotEqual(first["id"], second["id"])
+        for args in [("DEMO", "100.00", "above"), ("OTHER", "100", "above"),
+                     ("BTC-USD", "100", "above"), ("DEMO", "0", "below"),
+                     ("DEMO", "1.234", "below"), ("DEMO", "123", "invalid")]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                price_rules.create_rule(*args)
+        init_db(self.path)
+        with connect(self.path, read_only=True) as con:
+            rows = con.execute("""
+                SELECT ticker, direction, status FROM price_alert_rules ORDER BY direction
+            """).fetchall()
+        self.assertEqual(rows, [("DEMO", "above", "watching"), ("DEMO", "below", "watching")])
+
     def test_unknown_symbol(self):
         missing = data.load_chart("ANT", "daily", "1y")
         self.assertIsNone(missing["latest"])
+        self.assertIsNone(missing["latestDailyClose"])
         self.assertEqual(missing["bars"], [])
 
     def test_chart_retries_after_a_writer_releases_the_database(self):

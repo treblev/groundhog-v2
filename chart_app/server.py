@@ -17,6 +17,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import FileResponse, PlainTextResponse
 
 from chart_app.data import INITIAL_WATCHLIST, Period, Timeframe, load_chart
+from chart_app.price_rules import create_rule, eligible_symbols
 from chart_app.stock_alerts import list_stock_alerts
 from chart_app.watchlist import watchlist
 from config.database import DatabaseLockTimeout
@@ -66,7 +67,8 @@ def create_app():
         """Return the personal chart watchlist and tracked symbols for autocomplete."""
         tickers = watchlist()
         tracked = sorted({symbol for symbol, _ in load_watchlist()})
-        return result(", ".join(tickers), {"symbols": tickers, "trackedSymbols": tracked})
+        return result(", ".join(tickers), {"symbols": tickers, "trackedSymbols": tracked,
+                                                "alertSymbols": sorted(eligible_symbols(tracked))})
 
     @server.tool(meta={"ui": {"visibility": ["app"]}})
     def edit_chart_watchlist(action: Literal["add", "remove"], ticker: str) -> CallToolResult:
@@ -76,6 +78,17 @@ def create_app():
         except ValueError as exc:
             return result(str(exc), error=True)
         return result("Watchlist updated.", {"symbols": tickers})
+
+    @server.tool(meta={"ui": {"visibility": ["app"]}})
+    def create_price_alert(ticker: str, level: str, direction: Literal["above", "below"]) -> CallToolResult:
+        """Save a daily closing-price rule for a tracked stock."""
+        try:
+            rule = create_rule(ticker, level, direction)
+        except ValueError as exc:
+            return result(str(exc), error=True)
+        except DatabaseLockTimeout:
+            return result("Database busy. Try again in a moment.", error=True)
+        return result("Price alert saved.", rule)
 
     @server.custom_route(ROOT + "/chart", methods=["GET"])
     @server.custom_route(ROOT + "/chart/{ticker}", methods=["GET"])

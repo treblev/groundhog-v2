@@ -85,7 +85,10 @@ function display(result) {
     el("message").textContent = message;
     return;
   }
+  if (dialog.open) dialog.close();
   state = result.structuredContent;
+  selectedPrice = null;
+  updateAlertButton();
   el("ticker").value = state.ticker;
   el("interval").value = state.timeframe;
   el("period").value = state.period;
@@ -147,7 +150,74 @@ el("controls").onsubmit = (e) => {
 };
 el("interval").onchange = el("period").onchange = reload;
 el("alerts").onchange = () => selectAlert(el("alerts").value);
-chart.subscribeClick((e) => selectAlert(e.time));
+let alertSymbols;
+let selectedPrice;
+const dialog = el("rule-dialog");
+const level = el("rule-level");
+const direction = el("rule-direction");
+
+function updateAlertButton() {
+  if (!state || !alertSymbols) return;
+  const eligible = alertSymbols.has(state.ticker);
+  el("add-alert").disabled = !eligible;
+  el("rule-status").textContent = eligible
+    ? "Click the chart to pick a price."
+    : "Alerts require a stock on the configured watchlist.";
+}
+
+chart.subscribeClick((e) => {
+  selectAlert(e.time);
+  if (!e.point || el("add-alert").disabled) return;
+  const price = candles.coordinateToPrice(e.point.y) ?? closes.coordinateToPrice(e.point.y);
+  if (price > 0) {
+    selectedPrice = price.toFixed(2);
+    el("rule-status").textContent = "Selected $" + selectedPrice;
+  }
+});
+
+function updateWarning() {
+  const close = state.latestDailyClose;
+  const price = level.valueAsNumber;
+  const past = direction.value === "above" ? close > price : close < price;
+  el("rule-warning").textContent = close != null && price > 0 && past
+    ? "The latest close is already past this level. Only a new crossing will trigger the alert."
+    : "";
+  el("rule-error").textContent = "";
+}
+
+el("add-alert").onclick = () => {
+  const close = state.latestDailyClose;
+  el("rule-title").textContent = "Add alert · " + state.ticker;
+  el("rule-close").textContent = close == null ? "No stored close yet."
+    : "Latest daily close · $" + close.toFixed(2) + " · " + state.latest;
+  level.value = selectedPrice ?? close?.toFixed(2) ?? "";
+  direction.value = close != null && level.valueAsNumber < close ? "below" : "above";
+  updateWarning();
+  dialog.showModal();
+};
+level.oninput = direction.onchange = updateWarning;
+el("rule-cancel").onclick = () => dialog.close();
+dialog.oncancel = event => {
+  if (el("rule-save").disabled) event.preventDefault();
+};
+el("rule-form").onsubmit = async event => {
+  event.preventDefault();
+  if (el("rule-save").disabled) return;
+  const rule = {ticker: state.ticker, level: level.valueAsNumber.toFixed(2), direction: direction.value};
+  const fields = event.currentTarget.elements;
+  for (const field of fields) field.disabled = true;
+  try {
+    const response = await app.callServerTool({name: "create_price_alert", arguments: rule});
+    if (response.isError) throw Error(response.content[0].text);
+    if (state.ticker !== rule.ticker) return;
+    dialog.close();
+    el("rule-status").textContent = rule.ticker + " alert saved · Crosses " + rule.direction + " $" + rule.level;
+  } catch (error) {
+    el("rule-error").textContent = error.message;
+  } finally {
+    for (const field of fields) field.disabled = false;
+  }
+};
 chart.subscribeCrosshairMove((e) =>
   quote(bars.get(e.time) ?? state?.bars.at(-1)),
 );
@@ -270,6 +340,8 @@ connection.then(async () => {
   const result = await app.callServerTool({ name:"list_chart_symbols", arguments:{} });
   if (result.isError) throw Error(result.content[0].text);
   trackedSymbols = result.structuredContent.trackedSymbols ?? [];
+  alertSymbols = new Set(result.structuredContent.alertSymbols);
+  updateAlertButton();
   if (document.activeElement === symbolInput) suggestSymbols();
   renderWatchlist(result.structuredContent.symbols);
 }).catch(err => { el("list-status").textContent = err.message; });

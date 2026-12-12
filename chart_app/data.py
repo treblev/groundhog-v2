@@ -42,9 +42,10 @@ def load_chart(ticker: str, timeframe: Timeframe, period: Period, *, as_of=None)
         """, [ticker, f"supertrend_{timeframe}_bullish", f"supertrend_{timeframe}_bearish"]).fetchall()
     if prices.empty:
         return {"ticker": ticker, "timeframe": timeframe, "period": period, "latest": None,
-                "bars": [], "alerts": []}
+                "latestDailyClose": None, "bars": [], "alerts": []}
     prices = prices.set_index("date")
     latest = prices.index[-1].date().isoformat()
+    latest_daily_close = float(prices["close"].iloc[-1])
     if timeframe == "weekly":
         weeks = prices.resample("W-FRI")
         bars = weeks.agg({"open": "first", "high": "max", "low": "min", "close": "last"})
@@ -60,6 +61,7 @@ def load_chart(ticker: str, timeframe: Timeframe, period: Period, *, as_of=None)
     dates = set(prices.time)
     return {
         "ticker": ticker, "timeframe": timeframe, "period": period, "latest": latest,
+        "latestDailyClose": latest_daily_close,
         "bars": prices.astype(object).where(prices.notna(), None).to_dict("records"),
         "alerts": [{"time": day.isoformat(), "direction": kind.rsplit("_", 1)[1], "message": message}
                    for day, kind, message in alerts if day.isoformat() in dates],

@@ -4,6 +4,8 @@ Open `/groundhog/tradingview/chart` for the personal watchlist or append a ticke
 
 Use **Stock alerts** to review weekday equity alerts across tickers. The feed reads the stored events used for Telegram, so alerts appear as soon as they are recorded. Use **Refresh alerts** to check for new alerts and **Load older alerts** to browse history.
 
+For stocks in the configured watchlist, click a chart price and choose **Add alert**. Edit the price, choose a crossing direction and save. With no price selected, the form uses the latest daily close. Rules are stored in DuckDB. Crossing evaluation and delivery are tracked separately in #25 and #26.
+
 ## Build and run
 
 From a clean checkout, create the Python environment with Python 3.12 or newer and build the chart with Node.js and npm. If `python3` points to an older interpreter, use the path to your newer interpreter in the first command.
@@ -14,7 +16,7 @@ venv/bin/python -m pip install -r requirements.txt
 (cd chart_app/web && npm ci && npm run build)
 ```
 
-Set `GROUNDHOG_DB_PATH` to an existing Groundhog database. For a fresh local setup, run `venv/bin/python ingestion/schema.py` with that variable set to create the tables. Start the chart with `venv/bin/python -m chart_app.server`, then open `http://127.0.0.1:8080/groundhog/tradingview/chart`.
+Set `GROUNDHOG_DB_PATH` to an existing Groundhog database. For new and existing databases, run `venv/bin/python ingestion/schema.py` with that variable set to create the tables. Start the chart with `venv/bin/python -m chart_app.server`, then open `http://127.0.0.1:8080/groundhog/tradingview/chart`.
 
 The default access policy allows loopback clients. The production user unit sets the trusted home subnet, accepted hostnames, and port. The chart uses the repo's MCP 2.3 Python dependency. Its compiled JavaScript and HTML are served locally.
 
