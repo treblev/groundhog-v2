@@ -39,6 +39,28 @@ export function mountStockAlerts(connection, app, openChart) {
   const status = document.getElementById("stock-alert-status");
   const refresh = document.getElementById("refresh-stock-alerts");
   const older = document.getElementById("older-stock-alerts");
+  const runStatus = document.getElementById("run-status");
+  let run;
+  function renderRun() {
+    if (!run) return;
+    const local = value => new Date(value).toLocaleString(undefined, {
+      weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    });
+    const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(run.success)) / 60000));
+    const ago = minutes < 1 ? "just now" : new Intl.RelativeTimeFormat().format(
+      -Math.floor(minutes / (minutes >= 1440 ? 1440 : minutes >= 60 ? 60 : 1)),
+      minutes >= 1440 ? "day" : minutes >= 60 ? "hour" : "minute"
+    );
+    const last = run.success ? "Last successful run " + local(run.success) + " (" + ago + ")" : "No successful run recorded";
+    runStatus.dataset.state = run.status;
+    let summary = "Run finished";
+    if (run.count === 0) summary += ", no new alerts";
+    else if (run.count != null) summary += ", " + run.count + (run.count === 1 ? " alert" : " alerts");
+    if (run.status === "failed") summary = "Last run failed at " + local(run.failed);
+    if (run.status === "stale") summary = "No successful run since " + run.due + " at 5 PM Phoenix. Data may be out of date";
+    runStatus.textContent = summary + " · " + last;
+  }
+  setInterval(renderRun, 60000);
   let nextBefore = null;
   const form = document.getElementById("alert-filters");
   const { ticker, from_date: from, to_date: to } = form.elements;
@@ -96,6 +118,8 @@ export function mountStockAlerts(connection, app, openChart) {
       if (result.isError) throw Error(result.content[0].text);
       const { alerts, next_before: cursor } = result.structuredContent;
       if (!before) {
+        run = result.structuredContent.run;
+        renderRun();
         const symbols = result.structuredContent.tickers;
         ticker.replaceChildren(new Option("All tickers", ""),
           ...symbols.map(symbol => new Option(symbol, symbol)));

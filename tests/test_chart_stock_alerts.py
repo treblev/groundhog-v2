@@ -1,7 +1,7 @@
 import os
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -89,6 +89,25 @@ class ChartStockAlertsTests(unittest.TestCase):
         page = stock_alerts.list_stock_alerts(ticker="AAA", include_tickers=True)
         self.assertEqual(page["tickers"], ["AAA", "BBB"])
         self.assertEqual(messages(ticker="AAA", before=page["next_before"]), ["5", "4", "3", "2", "1"])
+
+    def test_run_status_across_holiday_weekend_and_failure(self):
+        with connect(self.path) as con:
+            def status(when):
+                return stock_alerts.run_status(con, datetime.fromisoformat(when))
+
+            self.assertIsNone(status("2026-12-28 16:59")["success"])
+            con.execute("""INSERT INTO agent_runs (id, job_name, status, finished_at)
+                           VALUES ('ok','daily_stocks','succeeded','2026-12-24 17:03')""")
+            record_event(con, "daily_stocks_completed", "tests", "agent_run", "ok",
+                         {"new_alert_count": 0}, "summary:ok")
+            latest = status("2026-12-28 16:59")
+            self.assertEqual((latest["status"], latest["count"]), ("succeeded", 0))
+            self.assertEqual(status("2026-12-28 17:00")["status"], "stale")
+            con.execute("""INSERT INTO agent_runs (id, job_name, status, finished_at)
+                           VALUES ('bad','daily_stocks','failed','2026-12-28 17:04')""")
+            failed = status("2026-12-28 17:05")
+            self.assertEqual(failed["status"], "failed")
+            self.assertEqual(failed["success"], latest["success"])
 
     def test_page_boundary_stays_stable_when_new_alerts_arrive(self):
         start = date(2026, 12, 1)
