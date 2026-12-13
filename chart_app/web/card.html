@@ -153,7 +153,11 @@
     #alert-filters input { accent-color: #78cfb7; }
     #stock-alert-items { list-style: none; margin: 12px 0 0; padding: 0; }
     #stock-alert-items:empty { margin: 0; }
-    #stock-alert-items li { border-top: 1px solid #344249; padding: 11px 0; }
+    #stock-alert-items li { border-top: 1px solid #344249; }
+    .open-alert { width: 100%; text-align: left; background: transparent; border: 0; padding: 11px 6px; }
+    .open-alert:hover, .open-alert:focus-visible { background: #1c2a31; }
+    .open-alert .stock-alert-message { display: block; }
+    .open-alert .stock-alert-date::after { content: " ↗"; color: #92e6ce; }
     .stock-alert-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; }
     .stock-alert-ticker { letter-spacing: .025em; }
     .stock-alert-type { font-size: 14px; }
@@ -183,7 +187,7 @@
       </div>
     </header>
     <div class="workspace"><section class="chart-panel" aria-label="Chart">
-    <h1 id="heading">Market chart</h1>
+    <h1 id="heading" tabindex="-1">Market chart</h1>
     <form class="controls" id="controls">
       <label
         >Ticker
