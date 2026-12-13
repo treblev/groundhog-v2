@@ -30,6 +30,13 @@ async function openChart() {
   const frame = document.createElement("iframe");
   frame.title = "Groundhog market chart";
   frame.sandbox = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox";
+  // The sandboxed chart cannot read the host URL directly.
+  const filterKeys = ["ticker", "from_date", "to_date", "alert_types"];
+  const initial = new URLSearchParams();
+  const params = new URLSearchParams(location.search);
+  for (const key of filterKeys)
+    for (const value of params.getAll(key)) initial.append(key, value);
+  frame.name = initial.toString();
   document.body.append(frame);
   const ticker =
     decodeURIComponent(location.pathname.slice((root + "/chart/").length)) ||
@@ -44,13 +51,24 @@ async function openChart() {
   bridge.oncalltool = async (params) => {
     if (!["show_chart", "list_chart_symbols", "edit_chart_watchlist", "list_chart_alerts", "create_price_alert"].includes(params.name))
       throw Error("Unknown chart tool");
+    if (params.name === "list_chart_alerts" && !params.arguments?.before) {
+      const url = new URL(location.href);
+      for (const key of filterKeys) {
+        url.searchParams.delete(key);
+        const value = params.arguments?.[key];
+        if (value) {
+          for (const item of [value].flat()) url.searchParams.append(key, item);
+        }
+      }
+      history.replaceState(null, "", url);
+    }
     const sequence = params.name === "show_chart" ? ++lastRequest : 0;
     const result = await client.callTool(params);
     if (sequence && sequence === lastRequest && !result.isError)
       history.replaceState(
         null,
         "",
-        root + "/chart/" + encodeURIComponent(result.structuredContent.ticker),
+        root + "/chart/" + encodeURIComponent(result.structuredContent.ticker) + location.search + location.hash,
       );
     return result;
   };
