@@ -146,6 +146,9 @@
     .stock-alert-heading h2 { font-size: 20px; margin: 0; }
     .stock-alert-feed button { min-height: 36px; }
     .stock-alert-feed button[aria-disabled=true] { opacity: .7; cursor: wait; }
+    #run-status { color: #adddce; }
+    #run-status[data-state=failed] { color: #ff9494; }
+    #run-status[data-state=stale] { color: #ffd08e; }
     #alert-filters { margin-top: 16px; font-size: 14px; }
     #alert-filters fieldset { display: flex; flex-wrap: wrap; gap: 8px 16px;
       border: 0; padding: 0; margin: 0; min-width: 0; width: 100%; }
@@ -268,6 +271,7 @@
         <h2 id="stock-alert-title" tabindex="-1">Stock alerts</h2>
         <button type="button" id="refresh-stock-alerts">Refresh alerts</button>
       </div>
+      <p id="run-status" role="status"></p>
       <form id="alert-filters" class="controls" aria-label="Filter stock alerts">
         <label>Ticker <select name="ticker"><option value="">All tickers</option></select></label>
         <label>From <input type="date" name="from_date"></label>

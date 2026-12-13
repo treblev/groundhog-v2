@@ -1,8 +1,53 @@
 """Read the weekday equity alert events used for Telegram delivery."""
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from pandas.tseries.holiday import (
+    AbstractHolidayCalendar, GoodFriday, Holiday, USLaborDay, USMartinLutherKingJr,
+    USMemorialDay, USPresidentsDay, USThanksgivingDay, nearest_workday, sunday_to_monday,
+)
+
 from config.database import connect
 from config.settings import DB_PATH
 
 PAGE_SIZE = 15
+PHOENIX = ZoneInfo("America/Phoenix")
+MARKET_HOLIDAYS = AbstractHolidayCalendar(rules=[
+    Holiday("New Year", month=1, day=1, observance=sunday_to_monday),
+    USMartinLutherKingJr, USPresidentsDay, GoodFriday, USMemorialDay,
+    Holiday("Juneteenth", month=6, day=19, observance=nearest_workday, start_date="2022-01-01"),
+    Holiday("Independence Day", month=7, day=4, observance=nearest_workday),
+    USLaborDay, USThanksgivingDay, Holiday("Christmas", month=12, day=25, observance=nearest_workday),
+])
+
+
+def run_status(con, now):
+    due = now.date()
+    if now.time() < time(17):
+        due -= timedelta(days=1)
+    holidays = MARKET_HOLIDAYS.holidays(due - timedelta(days=10), due).date
+    while due.weekday() >= 5 or due in holidays:
+        due -= timedelta(days=1)
+    rows = con.execute("""
+        SELECT r.status, r.finished_at,
+               try_cast(json_extract_string(e.payload, '$.new_alert_count') AS INTEGER)
+        FROM agent_runs r LEFT JOIN events e
+          ON e.subject_id = r.id AND e.event_type = 'daily_stocks_completed'
+        WHERE r.job_name = 'daily_stocks' AND r.finished_at IS NOT NULL
+          AND r.status IN ('succeeded', 'failed')
+        QUALIFY row_number() OVER (PARTITION BY r.status ORDER BY r.finished_at DESC) = 1
+        ORDER BY r.finished_at DESC
+    """).fetchall()
+    success = next((row for row in rows if row[0] == "succeeded"), None)
+    status = "stale"
+    if rows and rows[0][1] >= datetime.combine(due, time(17)):
+        status = rows[0][0]
+    return {
+        "status": status, "due": due.isoformat(),
+        "success": success[1].replace(tzinfo=PHOENIX).isoformat() if success else None,
+        "failed": rows[0][1].replace(tzinfo=PHOENIX).isoformat() if status == "failed" else None,
+        "count": success[2] if success else None,
+    }
 
 ELIGIBLE_ALERTS = """
 WITH alerts AS (
@@ -30,6 +75,7 @@ def list_stock_alerts(before: str | None = None, *, ticker: str | None = None,
     """Filter the complete feed before applying its stable page cursor."""
     with connect(DB_PATH, read_only=True, timeout=2) as con:
         if include_tickers:
+            run = run_status(con, datetime.now(PHOENIX))
             tickers = con.execute(
                 ELIGIBLE_ALERTS + "SELECT DISTINCT ticker FROM eligible ORDER BY ticker"
             ).fetchall()
@@ -58,5 +104,6 @@ def list_stock_alerts(before: str | None = None, *, ticker: str | None = None,
         "next_before": rows[PAGE_SIZE - 1][0] if len(rows) > PAGE_SIZE else None,
     }
     if include_tickers:
+        result["run"] = run
         result["tickers"] = [row[0] for row in tickers]
     return result
