@@ -1,4 +1,5 @@
 import { App } from "@modelcontextprotocol/ext-apps";
+import { mountRules } from "./price-rules.js";
 import { mountStockAlerts } from "./stock-alerts.js";
 import {
   createChart,
@@ -87,6 +88,7 @@ function display(result, target = null) {
   }
   if (dialog.open) dialog.close();
   state = result.structuredContent;
+  priceRules.draw(state.ticker);
   selectedPrice = null;
   updateAlertButton();
   el("ticker").value = state.ticker;
@@ -228,6 +230,7 @@ el("rule-form").onsubmit = async event => {
   try {
     const response = await app.callServerTool({name: "create_price_alert", arguments: rule});
     if (response.isError) throw Error(response.content[0].text);
+    priceRules.load();
     if (state.ticker !== rule.ticker) return;
     dialog.close();
     el("rule-status").textContent = rule.ticker + " alert saved · Crosses " + rule.direction + " $" + rule.level;
@@ -356,6 +359,7 @@ el("add-symbol").onsubmit = event => {
   chooseSymbol(symbolInput.value);
 };
 const connection = app.connect();
+const priceRules = mountRules(connection, app, candles);
 mountStockAlerts(connection, app, (alert, timeframe, label) => {
   el("heading").focus({ preventScroll: true });
   el("heading").scrollIntoView({ block: "start" });

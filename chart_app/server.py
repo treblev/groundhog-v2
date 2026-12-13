@@ -17,7 +17,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import FileResponse, PlainTextResponse
 
 from chart_app.data import INITIAL_WATCHLIST, Period, Timeframe, load_chart
-from chart_app.price_rules import create_rule, eligible_symbols
+from chart_app.price_rules import create_rule, eligible_symbols, manage_rules
 from chart_app.stock_alerts import list_stock_alerts
 from chart_app.watchlist import watchlist
 from config.database import DatabaseLockTimeout
@@ -92,6 +92,19 @@ def create_app():
         except DatabaseLockTimeout:
             return result("Database busy. Try again in a moment.", error=True)
         return result("Price alert saved.", rule)
+
+    @server.tool(meta={"ui": {"visibility": ["app"]}})
+    def manage_price_rules(action: Literal["list", "pause", "resume", "rearm", "edit", "delete"],
+                           rule_id: str | None = None, level: str | None = None,
+                           direction: Literal["above", "below"] | None = None) -> CallToolResult:
+        """Manage chart price rules and return their current state."""
+        try:
+            data = manage_rules(action, rule_id, level, direction)
+        except ValueError as exc:
+            return result(str(exc), error=True)
+        except DatabaseLockTimeout:
+            return result("Database busy. Try again in a moment.", error=True)
+        return result("Price rules loaded.", data)
 
     @server.custom_route(ROOT + "/chart", methods=["GET"])
     @server.custom_route(ROOT + "/chart/{ticker}", methods=["GET"])

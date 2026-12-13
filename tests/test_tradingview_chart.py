@@ -70,6 +70,27 @@ class ChartHistoryTests(unittest.TestCase):
             """).fetchall()
         self.assertEqual(rows, [("DEMO", "above", "watching"), ("DEMO", "below", "watching")])
 
+    def test_rule_lifecycle(self):
+        self.enterContext(patch.object(price_rules, "DB_PATH", self.path))
+        symbols = [("DEMO", "2y")]
+        self.enterContext(patch.object(price_rules, "load_watchlist", return_value=symbols))
+        key = price_rules.create_rule("DEMO", "100", "above")["id"]
+        manage = price_rules.manage_rules
+        self.assertEqual(manage("pause", key)["rules"][0]["status"], "paused")
+        self.assertEqual(manage("resume", key)["rules"][0]["status"], "watching")
+        with connect(self.path) as con:
+            con.execute("UPDATE price_alert_rules SET status='fired'")
+        self.assertEqual(manage("rearm", key)["rules"][0]["status"], "watching")
+        manage("pause", key)
+        edited = manage("edit", key, "101", "below")["rules"][0]
+        self.assertEqual((edited["level"], edited["direction"], edited["status"]), ("101.00", "below", "watching"))
+        symbols.clear()
+        removed = manage()["rules"][0]
+        self.assertEqual((removed["tracked"], removed["status"]), (False, "paused"))
+        with self.assertRaises(ValueError):
+            manage("resume", key)
+        self.assertEqual(manage("delete", key)["rules"], [])
+
     def test_unknown_symbol(self):
         missing = data.load_chart("ANT", "daily", "1y")
         self.assertIsNone(missing["latest"])
