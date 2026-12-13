@@ -79,7 +79,7 @@ function selectAlert(time) {
   el("detail").textContent = alert ? alert.time + " · " + alert.message : "";
   el("alerts").value = alert?.time ?? "";
 }
-function display(result) {
+function display(result, target = null) {
   if (result.isError) {
     const message = result.content[0].text;
     el("message").textContent = message;
@@ -115,31 +115,50 @@ function display(result) {
     shape: a.direction === "bullish" ? "arrowUp" : "arrowDown",
     color: a.direction === "bullish" ? "#92e6ce" : "#ffa494",
   }));
+  const selected = target && bars.get(target.date);
+  if (selected) {
+    const existing = state.timeframe === "weekly" && markers.find(m => m.time === selected.time);
+    const highlight = { color: "#ffd166", text: target.label, size: 1.2 };
+    if (existing) {
+      Object.assign(existing, highlight);
+    } else {
+      markers.push({ time: selected.time, position: "aboveBar", shape: "circle", ...highlight });
+    }
+    markers.sort((a, b) => a.time.localeCompare(b.time));
+  }
   candleMarkers.setMarkers(markers.filter((m) => complete(bars.get(m.time))));
   closeMarkers.setMarkers(markers.filter((m) => !complete(bars.get(m.time))));
   el("alerts").replaceChildren(
-    new Option(markers.length ? "Select an alert" : "None in range", ""),
+    new Option(state.alerts.length ? "Select an alert" : "None in range", ""),
     ...state.alerts.map(
       (a) => new Option(a.time + " · " + a.direction, a.time),
     ),
   );
-  selectAlert("");
-  quote(state.bars.at(-1));
-  chart.timeScale().fitContent();
+  selectAlert(selected?.time ?? "");
+  quote(selected || state.bars.at(-1));
+  if (selected) {
+    const index = state.bars.indexOf(selected);
+    const radius = state.timeframe === "weekly" ? 5 : 25;
+    chart.timeScale().setVisibleLogicalRange({ from: index - radius, to: index + radius });
+    el("message").textContent = target.label + " · " + selected.time + " · Highlighted in gold";
+  } else {
+    chart.timeScale().fitContent();
+    if (target) el("message").textContent = "No stored bar for " + target.date + ".";
+  }
 }
-async function reload() {
+async function reload(target = null) {
   const id = ++requestNumber;
   el("message").textContent = "Loading…";
   try {
     const r = await app.callServerTool({
       name: "show_chart",
       arguments: {
-        ticker: el("ticker").value,
-        timeframe: el("interval").value,
-        period: el("period").value,
+        ticker: target?.ticker ?? el("ticker").value,
+        timeframe: target?.timeframe ?? el("interval").value,
+        period: target ? "all" : el("period").value,
       },
     });
-    if (id === requestNumber) display(r);
+    if (id === requestNumber) display(r, target);
   } catch (e) {
     if (id === requestNumber) el("message").textContent = e.message;
   }
@@ -148,7 +167,7 @@ el("controls").onsubmit = (e) => {
   e.preventDefault();
   reload();
 };
-el("interval").onchange = el("period").onchange = reload;
+el("interval").onchange = el("period").onchange = () => reload();
 el("alerts").onchange = () => selectAlert(el("alerts").value);
 let alertSymbols;
 let selectedPrice;
@@ -224,7 +243,9 @@ chart.subscribeCrosshairMove((e) =>
 app.ontoolinput = (p) => {
   if (p.arguments?.ticker) el("ticker").value = p.arguments.ticker;
 };
-app.ontoolresult = display;
+app.ontoolresult = result => {
+  if (!requestNumber) display(result);
+};
 function highlightSelection() {
   for (const button of el("watchlist").querySelectorAll("[data-symbol]"))
     button.setAttribute("aria-current", String(button.dataset.symbol === state?.ticker));
@@ -335,7 +356,11 @@ el("add-symbol").onsubmit = event => {
   chooseSymbol(symbolInput.value);
 };
 const connection = app.connect();
-mountStockAlerts(connection, app);
+mountStockAlerts(connection, app, (alert, timeframe, label) => {
+  el("heading").focus({ preventScroll: true });
+  el("heading").scrollIntoView({ block: "start" });
+  reload({ ticker: alert.ticker, date: alert.date, timeframe, label });
+});
 connection.then(async () => {
   const result = await app.callServerTool({ name:"list_chart_symbols", arguments:{} });
   if (result.isError) throw Error(result.content[0].text);

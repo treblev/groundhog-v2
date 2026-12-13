@@ -12,9 +12,12 @@ function textElement(tag, className, text) {
   return element;
 }
 
-function alertRow(alert) {
+function alertRow(alert, openChart) {
   const row = document.createElement("li");
-  const heading = document.createElement("div");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "open-alert";
+  const heading = document.createElement("span");
   heading.className = "stock-alert-meta";
   const [label, direction] = alertTypes[alert.alert_type] ?? [alert.alert_type, ""];
   const type = textElement("span", "stock-alert-type", label);
@@ -22,11 +25,15 @@ function alertRow(alert) {
   const date = textElement("time", "stock-alert-date", alert.date);
   date.dateTime = alert.date;
   heading.append(textElement("strong", "stock-alert-ticker", alert.ticker), type, date);
-  row.append(heading, textElement("p", "stock-alert-message", alert.message));
+  const timeframe = alert.alert_type.startsWith("supertrend_weekly_") ? "weekly" : "daily";
+  button.setAttribute("aria-label", `Open ${alert.ticker} ${timeframe} chart for ${label} on ${alert.date}`);
+  button.onclick = () => openChart(alert, timeframe, label);
+  button.append(heading, textElement("span", "stock-alert-message", alert.message));
+  row.append(button);
   return row;
 }
 
-export function mountStockAlerts(connection, app) {
+export function mountStockAlerts(connection, app, openChart) {
   const title = document.getElementById("stock-alert-title");
   const items = document.getElementById("stock-alert-items");
   const status = document.getElementById("stock-alert-status");
@@ -99,7 +106,7 @@ export function mountStockAlerts(connection, app) {
         }
         ticker.value = filters.ticker ?? "";
       }
-      const rows = alerts.map(alertRow);
+      const rows = alerts.map(alert => alertRow(alert, openChart));
       if (before) {
         items.append(...rows);
       } else {
@@ -107,9 +114,7 @@ export function mountStockAlerts(connection, app) {
       }
       nextBefore = cursor;
       if (before && document.activeElement === older) {
-        const nextFocus = rows[0] ?? title;
-        nextFocus.tabIndex = -1;
-        nextFocus.focus();
+        (rows[0]?.querySelector("button") ?? title).focus();
       }
       older.hidden = !cursor;
       status.textContent = "";
