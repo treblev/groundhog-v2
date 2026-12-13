@@ -68,6 +68,28 @@ class ChartStockAlertsTests(unittest.TestCase):
 
         self.assertEqual(stock_alerts.list_stock_alerts(), {"alerts": [], "next_before": None})
 
+    def test_filters_apply_before_paging_and_keep_all_eligible_tickers(self):
+        with connect(self.path) as con:
+            for i in range(1, 21):
+                kind = ("golden_cross", "death_cross", "supertrend_weekly_bullish")[i % 3]
+                _record_alert_event(con, str(i), date(2026, 11, i), "AAA", kind, str(i))
+            for symbol in ("BBB", "BTC-USD"):
+                _record_alert_event(con, symbol, date(2026, 11, 1), symbol, "death_cross", symbol)
+
+        def messages(**filters):
+            return [row["message"] for row in stock_alerts.list_stock_alerts(**filters)["alerts"]]
+
+        self.assertEqual(messages(ticker="BBB"), ["BBB"])
+        self.assertEqual(messages(from_date="2026-11-19"), ["20", "19"])
+        self.assertCountEqual(messages(to_date="2026-11-02"), ["1", "2", "BBB"])
+        self.assertEqual(messages(alert_types=["golden_cross"]), ["18", "15", "12", "9", "6", "3"])
+        self.assertEqual(messages(ticker="AAA", from_date="2026-11-01", to_date="2026-11-04",
+                                  alert_types=["death_cross", "golden_cross"]), ["4", "3", "1"])
+        self.assertEqual(messages(ticker="BBB", from_date="2026-11-02"), [])
+        page = stock_alerts.list_stock_alerts(ticker="AAA", include_tickers=True)
+        self.assertEqual(page["tickers"], ["AAA", "BBB"])
+        self.assertEqual(messages(ticker="AAA", before=page["next_before"]), ["5", "4", "3", "2", "1"])
+
     def test_page_boundary_stays_stable_when_new_alerts_arrive(self):
         start = date(2026, 12, 1)
         with connect(self.path) as con:

@@ -54,10 +54,13 @@ def create_app():
     server = MCPServer("Groundhog TradingView", extensions=[apps])
 
     @server.tool(annotations=READ_ONLY, meta={"ui": {"visibility": ["app"]}})
-    def list_chart_alerts(before: str | None = None) -> CallToolResult:
+    def list_chart_alerts(before: str | None = None, ticker: str | None = None,
+                          from_date: str | None = None, to_date: str | None = None,
+                          alert_types: list[str] | None = None) -> CallToolResult:
         """List weekday stock alerts from the same events used by Telegram."""
         try:
-            data = list_stock_alerts(before)
+            data = list_stock_alerts(before, ticker=ticker, from_date=from_date, to_date=to_date,
+                                     alert_types=alert_types, include_tickers=before is None)
         except DatabaseLockTimeout:
             return result("Database busy. Try again in a moment.", error=True)
         return result(f"{len(data['alerts'])} stock alerts.", data)

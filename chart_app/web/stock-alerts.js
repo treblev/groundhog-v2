@@ -33,22 +33,72 @@ export function mountStockAlerts(connection, app) {
   const refresh = document.getElementById("refresh-stock-alerts");
   const older = document.getElementById("older-stock-alerts");
   let nextBefore = null;
-  let loading = false;
+  const form = document.getElementById("alert-filters");
+  const { ticker, from_date: from, to_date: to } = form.elements;
+  const initial = new URLSearchParams(window.name);
+  from.value = initial.get("from_date") ?? "";
+  to.value = initial.get("to_date") ?? "";
+  const selected = initial.get("ticker");
+  if (selected) ticker.add(new Option(selected, selected, false, true));
+  for (const [value, [label]] of Object.entries(alertTypes)) {
+    const option = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.name = "alert_types";
+    box.value = value;
+    box.checked = initial.getAll("alert_types").includes(value);
+    option.append(box, label);
+    form.querySelector("fieldset").append(option);
+  }
+
+  let request = 0;
+  form.onchange = () => load();
+  form.querySelector("button").onclick = () => {
+    form.reset();
+    load();
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    load();
+  };
 
   async function load(before = null) {
-    if (loading) return;
-    loading = true;
+    const id = ++request;
+    const filters = {};
+    for (const field of [ticker, from, to]) {
+      if (field.value) filters[field.name] = field.value;
+    }
+    const types = new FormData(form).getAll("alert_types");
+    if (types.length) filters.alert_types = types;
+    if (!before) {
+      items.replaceChildren();
+      nextBefore = null;
+      older.hidden = true;
+    }
     refresh.setAttribute("aria-disabled", "true");
     older.setAttribute("aria-disabled", "true");
     status.textContent = before ? "Loading older alerts…" : "Loading stock alerts…";
     try {
       await connection;
+      if (id !== request) return;
       const result = await app.callServerTool({
         name: "list_chart_alerts",
-        arguments: before ? { before } : {},
+        arguments: before ? { ...filters, before } : filters,
       });
+      if (id !== request) return;
       if (result.isError) throw Error(result.content[0].text);
       const { alerts, next_before: cursor } = result.structuredContent;
+      if (!before) {
+        const symbols = result.structuredContent.tickers;
+        ticker.replaceChildren(new Option("All tickers", ""),
+          ...symbols.map(symbol => new Option(symbol, symbol)));
+        if (filters.ticker && !symbols.includes(filters.ticker)) {
+          const missing = new Option("Unavailable ticker", filters.ticker);
+          missing.hidden = true;
+          ticker.add(missing);
+        }
+        ticker.value = filters.ticker ?? "";
+      }
       const rows = alerts.map(alertRow);
       if (before) {
         items.append(...rows);
@@ -62,11 +112,18 @@ export function mountStockAlerts(connection, app) {
         nextFocus.focus();
       }
       older.hidden = !cursor;
-      status.textContent = items.childElementCount ? "" : "No weekday stock alerts yet.";
+      status.textContent = "";
+      if (from.value && to.value && from.value > to.value) {
+        status.textContent = "Choose a start date on or before the end date.";
+      } else if (!items.childElementCount) {
+        status.textContent = Object.keys(filters).length
+          ? "No alerts match these filters." : "No weekday stock alerts yet.";
+      }
     } catch (error) {
+      if (id !== request) return;
       status.textContent = "Couldn’t load stock alerts. " + error.message;
     } finally {
-      loading = false;
+      if (id !== request) return;
       refresh.removeAttribute("aria-disabled");
       older.removeAttribute("aria-disabled");
     }
@@ -77,6 +134,8 @@ export function mountStockAlerts(connection, app) {
     title.closest("section").scrollIntoView({ block: "start" });
   };
   refresh.onclick = () => load();
-  older.onclick = () => load(nextBefore);
+  older.onclick = () => {
+    if (nextBefore && !older.hasAttribute("aria-disabled")) load(nextBefore);
+  };
   load();
 }

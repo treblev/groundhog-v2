@@ -146,6 +146,11 @@
     .stock-alert-heading h2 { font-size: 20px; margin: 0; }
     .stock-alert-feed button { min-height: 36px; }
     .stock-alert-feed button[aria-disabled=true] { opacity: .7; cursor: wait; }
+    #alert-filters { margin-top: 16px; font-size: 14px; }
+    #alert-filters fieldset { display: flex; flex-wrap: wrap; gap: 8px 16px;
+      border: 0; padding: 0; margin: 0; min-width: 0; width: 100%; }
+    #alert-filters legend { color: #aebfbe; margin-bottom: 6px; }
+    #alert-filters input { accent-color: #78cfb7; }
     #stock-alert-items { list-style: none; margin: 12px 0 0; padding: 0; }
     #stock-alert-items:empty { margin: 0; }
     #stock-alert-items li { border-top: 1px solid #344249; padding: 11px 0; }
@@ -259,6 +264,13 @@
         <h2 id="stock-alert-title" tabindex="-1">Stock alerts</h2>
         <button type="button" id="refresh-stock-alerts">Refresh alerts</button>
       </div>
+      <form id="alert-filters" class="controls" aria-label="Filter stock alerts">
+        <label>Ticker <select name="ticker"><option value="">All tickers</option></select></label>
+        <label>From <input type="date" name="from_date"></label>
+        <label>To <input type="date" name="to_date"></label>
+        <button type="button">Clear filters</button>
+        <fieldset><legend>Alert type</legend></fieldset>
+      </form>
       <ol id="stock-alert-items" role="list"></ol>
       <p id="stock-alert-status" role="status"></p>
       <button type="button" id="older-stock-alerts" hidden>Load older alerts</button>
