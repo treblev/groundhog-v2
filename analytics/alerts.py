@@ -8,7 +8,8 @@ import os
 import platform
 import shutil
 import subprocess
-from datetime import date
+from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
 
 import duckdb
 from config.database import connect as connect_db
@@ -16,6 +17,7 @@ from config.database import connect as connect_db
 from agent.events import event_id_for, record_event
 from agent.outbox import enqueue_event
 from config.settings import DB_PATH
+from chart_app.price_rules import sync_watchlist
 
 
 def _alert_id(date, ticker, alert_type) -> str:
@@ -73,6 +75,8 @@ def _record_alert_event(
     ticker: str,
     alert_type: str,
     message: str,
+    *,
+    details: dict | None = None,
 ) -> None:
     dedupe_key = f"stock_alert:{alert_id}"
     record_event(
@@ -86,6 +90,7 @@ def _record_alert_event(
             "ticker": ticker,
             "alert_type": alert_type,
             "message": message,
+            **(details or {}),
         },
         dedupe_key=dedupe_key,
     )
@@ -213,9 +218,63 @@ def _check_supertrend_flip(con, ticker: str, timeframe: str) -> None:
     print(f"  Alert fired: {message}")
 
 
+EASTERN = ZoneInfo("America/New_York")
+
+
+def _close_time(day):
+    # US equity half-days: July 3, Christmas Eve and the Friday after Thanksgiving.
+    early = (day.month, day.day) in {(7, 3), (12, 24)} or (
+        day.month == 11 and day.weekday() == 4 and 23 <= day.day <= 29
+    )
+    return datetime.combine(day, time(13 if early else 16), EASTERN)
+
+
+def _check_price_rules(con, now=None):
+    now = now or datetime.now(timezone.utc)
+    sync_watchlist(con)
+    rules = con.execute("""
+        SELECT id, ticker, level, direction, activated_at
+        FROM price_alert_rules WHERE status = 'watching'
+    """).fetchall()
+    for key, ticker, level, direction, activated in rules:
+        prices = con.execute("""
+            SELECT date, closing_price FROM stock_watchlist
+            WHERE ticker = ? AND date BETWEEN ? AND ? AND closing_price IS NOT NULL
+            ORDER BY date
+        """, [ticker, activated.astimezone(EASTERN).date(), now.astimezone(EASTERN).date()]).fetchall()
+        previous = None
+        for day, close in prices:
+            if not activated < _close_time(day) <= now:
+                continue
+            if previous is not None:
+                crossed = previous <= level < close if direction == "above" else previous >= level > close
+                if crossed:
+                    _fire_rule(con, key, ticker, level, direction, activated, day, close)
+                    break
+            previous = close
+
+
+def _fire_rule(con, key, ticker, level, direction, activated, day, close):
+    activation = activated.astimezone(timezone.utc).isoformat()
+    alert_id = _alert_id(activation, key, "price_level")
+    message = f"{ticker} closed {direction} ${level:.2f} (close ${close:.2f} on {day:%b} {day.day})"
+    con.execute("BEGIN")
+    try:
+        _record_alert(con, alert_id, day, ticker, "price_level", message)
+        _record_alert_event(con, alert_id, day, ticker, "price_level", message, details={
+            "rule_id": str(key), "level": str(level), "direction": direction, "close": str(close),
+        })
+        con.execute("UPDATE price_alert_rules SET status = 'fired' WHERE id = ?", [key])
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+
+
 def run() -> None:
     con = connect_db(str(DB_PATH))
     try:
+        _check_price_rules(con)
         tickers = [r[0] for r in con.execute("SELECT DISTINCT ticker FROM stock_signals").fetchall()]
         if not tickers:
             print("No signals found. Run analytics/signals.py first.")
