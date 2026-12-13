@@ -146,6 +146,11 @@
     .stock-alert-heading h2 { font-size: 20px; margin: 0; }
     .stock-alert-feed button { min-height: 36px; }
     .stock-alert-feed button[aria-disabled=true] { opacity: .7; cursor: wait; }
+    #feed-switch button[aria-pressed=true] { background:#adddce; color:#10181c; }
+    #rules-list form { border-top:1px solid #344249; padding:12px 0; }
+    #rules-list strong { min-width:5em; }
+    #rules-list span { margin-right:auto; }
+    #rules-list input { width:9em; }
     #run-status { color: #adddce; }
     #run-status[data-state=failed] { color: #ff9494; }
     #run-status[data-state=stale] { color: #ffd08e; }
@@ -267,6 +272,16 @@
       <nav id="watchlist" aria-label="Personal watchlist"></nav>
     </aside></div>
     <section id="stock-alert-feed" class="stock-alert-feed" aria-labelledby="stock-alert-title">
+      <div class="controls" id="feed-switch">
+        <button id="alerts-tab" aria-pressed="true">Alerts</button>
+        <button id="rules-tab" aria-pressed="false">My rules</button>
+      </div>
+      <section id="rules-panel" hidden>
+        <h2>My rules</h2>
+        <p id="rules-message" role="status"></p>
+        <div id="rules-list"></div>
+      </section>
+      <div id="alerts-panel">
       <div class="stock-alert-heading">
         <h2 id="stock-alert-title" tabindex="-1">Stock alerts</h2>
         <button type="button" id="refresh-stock-alerts">Refresh alerts</button>
@@ -282,6 +297,7 @@
       <ol id="stock-alert-items" role="list"></ol>
       <p id="stock-alert-status" role="status"></p>
       <button type="button" id="older-stock-alerts" hidden>Load older alerts</button>
+      </div>
     </section>
     <footer>
       <small>Groundhog · End-of-day market data</small

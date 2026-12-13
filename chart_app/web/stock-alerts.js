@@ -160,7 +160,7 @@ export function mountStockAlerts(connection, app, openChart) {
 
   document.getElementById("jump-to-stock-alerts").onclick = () => {
     title.focus({ preventScroll: true });
-    title.closest("section").scrollIntoView({ block: "start" });
+    title.closest(".stock-alert-feed").scrollIntoView({ block: "start" });
   };
   refresh.onclick = () => load();
   older.onclick = () => {

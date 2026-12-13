@@ -49,7 +49,7 @@ async function openChart() {
   );
   let lastRequest = 0;
   bridge.oncalltool = async (params) => {
-    if (!["show_chart", "list_chart_symbols", "edit_chart_watchlist", "list_chart_alerts", "create_price_alert"].includes(params.name))
+    if (!["show_chart", "list_chart_symbols", "edit_chart_watchlist", "list_chart_alerts", "create_price_alert", "manage_price_rules"].includes(params.name))
       throw Error("Unknown chart tool");
     if (params.name === "list_chart_alerts" && !params.arguments?.before) {
       const url = new URL(location.href);
