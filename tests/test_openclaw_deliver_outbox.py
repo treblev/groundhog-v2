@@ -1,5 +1,7 @@
 import io
+import os
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -11,6 +13,18 @@ from scripts import openclaw_deliver_outbox
 
 
 class OpenClawDeliverOutboxTests(unittest.TestCase):
+    def test_price_alert_retries_failed_send_but_skips_confirmed_send(self):
+        item = {"id": "test", "payload": {"alert_type": "price_level", "message": "Synthetic"}}
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            os.environ, GROUNDHOG_DB_PATH=str(Path(directory) / "test.duckdb")
+        ), patch(
+            "config.settings.DB_PATH", Path(directory) / "test.duckdb"
+        ), patch.object(openclaw_deliver_outbox, "_send_telegram", side_effect=[False, True]) as send:
+            self.assertFalse(openclaw_deliver_outbox._deliver_item(item, "demo", False))
+            self.assertTrue(openclaw_deliver_outbox._deliver_item(item, "demo", False))
+            self.assertTrue(openclaw_deliver_outbox._deliver_item(item, "demo", False))
+            self.assertEqual(send.call_count, 2)
+
     def test_format_message_prefers_payload_message(self):
         item = {
             "event_type": "stock_alert_created",

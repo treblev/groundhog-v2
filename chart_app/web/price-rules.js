@@ -14,14 +14,19 @@ export function mountRules(connection, app, series) {
   let rules = [];
   let lines = [];
   let ticker;
+  let historical;
   let pending = 0;
 
-  function draw(symbol) {
+  function draw(symbol, selected) {
+    historical = selected;
     ticker = symbol;
     for (const line of lines) series.removePriceLine(line);
     lines = [];
-    for (const rule of rules) {
-      if (rule.ticker !== ticker || rule.status !== "watching") continue;
+    const visible = rules.filter(rule => rule.ticker === ticker && rule.status === "watching");
+    if (selected && !visible.some(rule => rule.level === selected.level && rule.direction === selected.direction)) {
+      visible.push(selected);
+    }
+    for (const rule of visible) {
       lines.push(series.createPriceLine({
         price: Number(rule.level), color: "#b5c8ea", lineStyle: 2, lineWidth: 1,
         title: (rule.direction === "above" ? "Above $" : "Below $") + rule.level,
@@ -87,7 +92,7 @@ export function mountRules(connection, app, series) {
       rules = result.structuredContent.rules;
       list.replaceChildren(...rules.map(row));
       message.textContent = rules.length ? "" : "No price rules yet.";
-      draw(ticker);
+      draw(ticker, historical);
     } catch (error) {
       if (id === pending) message.textContent = error.message;
     } finally {

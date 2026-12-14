@@ -1,4 +1,5 @@
 const alertTypes = {
+  price_level: ["Price level", ""],
   golden_cross: ["Golden Cross", "bullish"],
   death_cross: ["Death Cross", "bearish"],
   supertrend_weekly_bullish: ["Weekly Supertrend · Bullish", "bullish"],
@@ -21,7 +22,7 @@ function alertRow(alert, openChart) {
   heading.className = "stock-alert-meta";
   const [label, direction] = alertTypes[alert.alert_type] ?? [alert.alert_type, ""];
   const type = textElement("span", "stock-alert-type", label);
-  type.dataset.direction = direction;
+  type.dataset.direction = direction || (alert.direction === "above" ? "bullish" : "bearish");
   const date = textElement("time", "stock-alert-date", alert.date);
   date.dateTime = alert.date;
   heading.append(textElement("strong", "stock-alert-ticker", alert.ticker), type, date);
@@ -46,7 +47,7 @@ export function mountStockAlerts(connection, app, openChart) {
     const local = value => new Date(value).toLocaleString(undefined, {
       weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
     });
-    const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(run.success)) / 60000));
+    const minutes = run.success ? Math.max(0, Math.floor((Date.now() - Date.parse(run.success)) / 60000)) : 0;
     const ago = minutes < 1 ? "just now" : new Intl.RelativeTimeFormat().format(
       -Math.floor(minutes / (minutes >= 1440 ? 1440 : minutes >= 60 ? 60 : 1)),
       minutes >= 1440 ? "day" : minutes >= 60 ? "hour" : "minute"
