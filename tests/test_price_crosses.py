@@ -59,6 +59,25 @@ class PriceCrossTests(unittest.TestCase):
         with connect(self.path) as con:
             self.assertEqual(con.execute("SELECT count(*) FROM stock_alerts").fetchone()[0], 0)
 
+    def test_history_filters_and_telegram_survive_deletion(self):
+        from chart_app import stock_alerts
+        from scripts.openclaw_deliver_outbox import _format_message
+
+        key = price_rules.create_rule("DEMO", "100", "above")["id"]
+        self.seed([100, 102])
+        alerts.run()
+        price_rules.manage_rules("delete", key)
+        with patch.object(stock_alerts, "DB_PATH", self.path):
+            page = stock_alerts.list_stock_alerts(ticker="DEMO", from_date="2024-01-03",
+                                                  to_date="2024-01-03", alert_types=["price_level"])
+            self.assertEqual(stock_alerts.list_stock_alerts(alert_types=["death_cross"])["alerts"], [])
+        row, = page["alerts"]
+        self.assertEqual((row["level"], row["direction"]), ("100.00", "above"))
+        self.assertEqual(row["message"], "DEMO closed above $100.00 (close $102.00 on Jan 3)")
+        with connect(self.path) as con:
+            payload, = con.execute("SELECT payload FROM events JOIN outbox ON events.id=outbox.event_id").fetchone()
+        self.assertEqual(_format_message({"payload": payload}), row["message"])
+
     def test_failure_rolls_back_and_rearm_ignores_history(self):
         key = price_rules.create_rule("DEMO", "100", "above")["id"]
         self.seed([100, 101])

@@ -88,7 +88,7 @@ function display(result, target = null) {
   }
   if (dialog.open) dialog.close();
   state = result.structuredContent;
-  priceRules.draw(state.ticker);
+  priceRules.draw(state.ticker, target?.priceRule);
   selectedPrice = null;
   updateAlertButton();
   el("ticker").value = state.ticker;
@@ -363,7 +363,8 @@ const priceRules = mountRules(connection, app, candles);
 mountStockAlerts(connection, app, (alert, timeframe, label) => {
   el("heading").focus({ preventScroll: true });
   el("heading").scrollIntoView({ block: "start" });
-  reload({ ticker: alert.ticker, date: alert.date, timeframe, label });
+  const priceRule = alert.alert_type === "price_level" ? alert : null;
+  reload({ ticker: alert.ticker, date: alert.date, timeframe, label, priceRule });
 });
 connection.then(async () => {
   const result = await app.callServerTool({ name:"list_chart_symbols", arguments:{} });

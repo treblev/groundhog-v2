@@ -8,7 +8,9 @@ import argparse
 import asyncio
 import json
 import os
+import sqlite3
 import subprocess
+from contextlib import closing
 import sys
 from pathlib import Path
 from typing import Any
@@ -109,6 +111,27 @@ def _send_telegram(target: str, message: str, dry_run: bool) -> bool:
     return bool((payload or {}).get("ok", response.get("ok", False)))
 
 
+def _deliver_item(item, target, dry_run):
+    message = _format_message(item)
+    if dry_run or _payload_dict(item).get("alert_type") != "price_level":
+        return _send_telegram(target, message, dry_run)
+
+    # A successful send can outlive a failed MCP acknowledgment. Serialize
+    # concurrent bridge runs and retry only the acknowledgment in that case.
+    from config.settings import DB_PATH
+
+    path = DB_PATH.resolve().with_suffix(".telegram-receipts.sqlite")
+    with closing(sqlite3.connect(path, timeout=60)) as receipts, receipts:
+        receipts.execute("BEGIN IMMEDIATE")
+        receipts.execute("CREATE TABLE IF NOT EXISTS sent (outbox_id TEXT PRIMARY KEY)")
+        if receipts.execute("SELECT 1 FROM sent WHERE outbox_id = ?", [item["id"]]).fetchone():
+            return True
+        if not _send_telegram(target, message, False):
+            return False
+        receipts.execute("INSERT INTO sent VALUES (?)", [item["id"]])
+        return True
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(
         description="Deliver pending Groundhog outbox rows via OpenClaw Telegram."
@@ -144,7 +167,7 @@ async def main() -> int:
             failed += 1
             continue
 
-        if not _send_telegram(args.target, _format_message(item), args.dry_run):
+        if not _deliver_item(item, args.target, args.dry_run):
             print(f"Delivery failed; leaving outbox pending: {outbox_id}", file=sys.stderr)
             failed += 1
             continue

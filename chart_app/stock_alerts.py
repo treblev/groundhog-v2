@@ -55,13 +55,15 @@ WITH alerts AS (
            json_extract_string(payload, '$.ticker') AS ticker,
            json_extract_string(payload, '$.date') AS alert_date,
            json_extract_string(payload, '$.alert_type') AS alert_type,
+           json_extract_string(payload, '$.level') AS level,
+           json_extract_string(payload, '$.direction') AS direction,
            json_extract_string(payload, '$.message') AS message
     FROM events
     WHERE event_type = 'stock_alert_created' AND subject_type = 'stock_alert'
 ), eligible AS (
     SELECT *
     FROM alerts
-    WHERE alert_type IN ('golden_cross', 'death_cross',
+    WHERE alert_type IN ('golden_cross', 'death_cross', 'price_level',
                          'supertrend_weekly_bullish', 'supertrend_weekly_bearish')
       AND ticker <> '' AND NOT ends_with(ticker, '-USD')
       AND TRY_CAST(alert_date AS DATE) IS NOT NULL AND message <> ''
@@ -81,7 +83,7 @@ def list_stock_alerts(before: str | None = None, *, ticker: str | None = None,
             ).fetchall()
         rows = con.execute(
             ELIGIBLE_ALERTS + """
-            SELECT id, ticker, alert_date, alert_type, message FROM eligible
+            SELECT id, ticker, alert_date, alert_type, message, level, direction FROM eligible
             WHERE (? IS NULL OR ticker = ?)
               AND (? IS NULL OR TRY_CAST(alert_date AS DATE) >= TRY_CAST(? AS DATE))
               AND (? IS NULL OR TRY_CAST(alert_date AS DATE) <= TRY_CAST(? AS DATE))
@@ -98,8 +100,9 @@ def list_stock_alerts(before: str | None = None, *, ticker: str | None = None,
 
     result = {
         "alerts": [
-            {"id": event_id, "ticker": ticker, "date": day, "alert_type": kind, "message": message}
-            for event_id, ticker, day, kind, message in rows[:PAGE_SIZE]
+            {"id": event_id, "ticker": ticker, "date": day, "alert_type": kind, "message": message,
+             **({"level": level, "direction": direction} if kind == "price_level" else {})}
+            for event_id, ticker, day, kind, message, level, direction in rows[:PAGE_SIZE]
         ],
         "next_before": rows[PAGE_SIZE - 1][0] if len(rows) > PAGE_SIZE else None,
     }
