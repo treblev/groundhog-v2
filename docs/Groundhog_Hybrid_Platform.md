@@ -2,9 +2,9 @@
 
 **Decision accepted · Proposal B · Implementation pending**
 
-Consolidate Groundhog locally first. Keep System76 as the authority for personal data and production workflows. Use AWS initially for an isolated market-data experiment. Expand cloud responsibilities only when measurements justify the cost and operational work.
+Consolidate Groundhog locally first. Keep System76 as the authority for personal data and production workflows. Use AWS for an external host heartbeat and a separate market-data experiment. Expand cloud responsibilities only when measurements justify the cost and operational work.
 
-The first milestone is one reliable answer to **“Did every expected job finish and produce fresh data?”** The cloud pilot comes after that.
+The first milestone is one reliable answer to **“Did every expected job finish and produce fresh data?”** The market-data pilot comes after that.
 
 ## Why consolidate
 
@@ -22,7 +22,8 @@ A single release, a job registry and consistent execution records address those 
 | MCP Apps and browser portal | Interactive views shared across compatible hosts |
 | Optional MCP gateway | Route tools, enforce access policies and audit requests across clients |
 | Local DuckDB and Ollama | Authoritative records, analytics, private inference, vision and embeddings |
-| AWS pilot | Private S3 snapshots and optional compute for approved market data |
+| AWS heartbeat | Detect missed System76 check-ins and notify independently of OpenClaw |
+| AWS market pilot | Private S3 snapshots and optional compute for approved market data |
 
 Keep one application with internal modules for markets, fitness, health, spending, journal and calendar integration. Share database access, job tracking, notifications and tracing. Keep independently supervised workers where they need different lifetimes. A single release can run several processes.
 
@@ -33,6 +34,8 @@ OpenClaw triggers a job. Groundhog executes it, records the outcome and queues a
 The [TradingView implementation](../chart_app/server.py) already exposes an MCP App. The [browser host](../chart_app/web/host.js) discovers the chart tool, reads its UI resource and connects the sandboxed view to the server. Keep browser bookmarks and deep links. Reuse the same view in other [MCP Apps hosts](https://modelcontextprotocol.io/extensions/apps/overview) after compatibility testing.
 
 Build Operations next. Add fitness, spending, health and journal views as their workflows stabilize. Start with direct local connections. Introduce a gateway only when multiple clients need shared routing or different permissions.
+
+**Gateway decision.** Drop Azure API Management from the plan. Neither AWS experiment needs an API gateway. Revisit an MCP gateway only under the criteria in phase 3.
 
 ## Rollout
 
@@ -46,6 +49,39 @@ Each phase has a completion test. Approval of this direction does not deploy inf
 - Add a read-only health command that compares expected runs with scheduler state, process health, completed runs and data freshness.
 
 **Pass when** all services report the intended release and a simulated missed start, failed process and stale output each appear in one report. Verify rollback before retiring the old checkout.
+
+#### External heartbeat for System76
+
+Learn IAM, EventBridge Scheduler and Lambda by detecting a problem local monitoring cannot report during a power or network outage. Run this exercise independently of the market pilot. A missed check-in means the host, network, credentials or sender may have failed. A fresh check-in proves only that the sender reached AWS. Keep job freshness checks separate.
+
+```text
+System76 ── outbound HTTPS every 5 min ──► private S3 object
+                                                 ▲
+EventBridge Scheduler ── every 5 min ──► Lambda ──┘ HEAD
+                                          │
+                                          ▼
+                                CloudWatch alarms ──► SNS email
+```
+
+**Proposed lab defaults**
+
+1. Review region, budget and Terraform plan before provisioning. Give the heartbeat its own resources and state so market lab cleanup cannot disable monitoring. Confirm the SNS email subscription and test delivery outside OpenClaw.
+2. Run a small Linux sender independently of OpenClaw and DuckDB. Start manually in the lab. Get approval before installing a recurring host timer. Every five minutes overwrite one empty object at `heartbeat/host-01` in a private, encrypted, unversioned bucket. Use bounded timeouts and send no hostname, logs or personal records. No inbound home network access is needed.
+3. Configure [EventBridge Scheduler](https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-targets-templated.html) to invoke Lambda every five minutes with the flexible window off. Read S3's [LastModified](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) and publish the age in seconds to CloudWatch. If the read fails, log a sanitized error and fail the invocation. Never substitute a zero age.
+4. Send [CloudWatch alarm state changes](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/AlarmThatSendsEmail.html) to SNS. Alert on one five-minute period with age at least 900 seconds. Keep the prior state on missing age data. Use a second alarm on the age metric's sample count below one for two consecutive five-minute periods, treating [missing data as breaching](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarms-and-missing-data.html). Label this alert “Heartbeat checker unavailable.” Send recovery on return to OK. Measure actual delivery delay during testing.
+
+**IAM exercise**
+
+| Identity | Minimum access |
+| --- | --- |
+| Linux sender | Temporary credentials, for example via [IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html) with a managed certificate. Allow only `s3:PutObject` on the heartbeat key. |
+| Scheduler execution role | Allow Scheduler to invoke only the checker Lambda. |
+| Lambda execution role | Allow `s3:GetObject` on that key for HEAD, metric writes in the dedicated namespace and logging to its own log group. |
+| CloudWatch alarms | Restrict publishing to the dedicated SNS topic to the expected alarms and account. |
+
+**Pass when** the sender cannot read, list, delete or write elsewhere. Pause only the sender, verify one stale alert and one recovery after resuming. Pause Scheduler separately and verify the checker alarm and recovery. Confirm normal operation produces no repeated emails. Record detection time and estimated monthly cost before keeping the monitor.
+
+**Rollback** Disable alarm actions, stop the sender and Scheduler, revoke sender access and remove only the heartbeat resources after reviewing the Terraform destroy plan.
 
 ### 2. Standardize jobs and simplify OpenClaw
 
@@ -181,7 +217,7 @@ Use the same approved dataset and queries for each comparison. Measure storage, 
 
 For implementation changes, run the offline regression suite with `python -m unittest discover -s tests -p 'test_*.py'`. Keep AWS integration tests opt-in. Verify existing local stock queries and scheduled job outcomes without triggering duplicate notifications.
 
-To end the lab, stop publishers and cloud triggers, revoke lab access, remove only lab objects and any versions, then review Terraform's destroy plan. Remove lab resources and check billing for retained storage or snapshots. Delete the K3s lab namespace and check for retained volumes. Production stays on System76 throughout the pilot.
+To end the market and K3s labs, stop publishers and cloud triggers, revoke lab access, remove only lab objects and any versions, then review Terraform's destroy plan. Remove lab resources and check billing for retained storage or snapshots. Delete the K3s lab namespace and check for retained volumes. Production stays on System76 throughout the pilot.
 
 ## Existing operating references
 
