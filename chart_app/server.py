@@ -24,6 +24,7 @@ from config.database import DatabaseLockTimeout
 from config.settings import load_watchlist
 
 ROOT = "/groundhog/tradingview"
+OPERATIONS_ALIAS = "/groundhog/operations"
 RESOURCE = "ui://groundhog/tradingview/chart.html"
 BUILD = Path(__file__).with_name("web") / "dist"
 READ_ONLY = ToolAnnotations(read_only_hint=True)
@@ -127,6 +128,8 @@ def create_app(*, stdio=False):
         return result("Price rules loaded.", data)
 
     @server.custom_route(ROOT + "/operations", methods=["GET"])
+    @server.custom_route(OPERATIONS_ALIAS, methods=["GET"])
+    @server.custom_route(OPERATIONS_ALIAS + "/", methods=["GET"])
     @server.custom_route(ROOT + "/chart", methods=["GET"])
     @server.custom_route(ROOT + "/chart/{ticker}", methods=["GET"])
     async def page(request):
@@ -138,13 +141,18 @@ def create_app(*, stdio=False):
 
     app = server.streamable_http_app(streamable_http_path=ROOT + "/mcp", stateless_http=True,
                                      json_response=True, host="0.0.0.0")
-    trusted = ipaddress.ip_network(os.environ.get("GROUNDHOG_CHART_SUBNET", "127.0.0.0/8"))
-    hosts = {"localhost", "127.0.0.1", "::1", *os.environ.get("GROUNDHOG_CHART_HOSTS", "").split(",")}
+    trusted = tuple(
+        ipaddress.ip_network(value.strip())
+        for value in os.environ.get("GROUNDHOG_CHART_SUBNET", "127.0.0.0/8").split(",")
+        if value.strip()
+    )
+    hosts = {"localhost", "127.0.0.1", "::1"}
+    hosts.update(value.strip() for value in os.environ.get("GROUNDHOG_CHART_HOSTS", "").split(",") if value.strip())
 
     async def lan_only(request, call_next):
         peer = ipaddress.ip_address(request.client.host)
         origin = request.headers.get("origin")
-        if (not (peer.is_loopback or peer in trusted) or request.url.hostname not in hosts
+        if (not (peer.is_loopback or any(peer in network for network in trusted)) or request.url.hostname not in hosts
                 or (origin and urlsplit(origin).hostname not in hosts)):
             return PlainTextResponse("Access denied", status_code=403)
         return await call_next(request)

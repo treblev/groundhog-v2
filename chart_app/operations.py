@@ -36,8 +36,17 @@ def snapshot(db=DB_PATH, now=None):
         history = [{key: run.get(key) for key in (
             "started", "status", "attempt", "records", "elapsed_ms", "lock_wait_ms", "error_type"
         )} for run in recent_runs(db, job.name, 6)]
-        result["jobs"].append(dict(name=job.name, state=state, trigger=job.trigger,
-                                   next=next_slot(job, now), success=row.get("last_success"), history=history))
+        result["jobs"].append(dict(
+            name=job.name,
+            state=state,
+            trigger=job.trigger,
+            execution=job.execution,
+            timeout_seconds=job.timeout_seconds,
+            failure_alert=job.failure_alert,
+            next=next_slot(job, now),
+            success=row.get("last_success"),
+            history=history,
+        ))
     try:
         with connect(db, read_only=True, timeout=2) as con:
             for label, table, condition in (

@@ -1,0 +1,12 @@
+[Unit]
+Description=Groundhog external AWS heartbeat timer
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=true
+Unit=groundhog-heartbeat.service
+
+[Install]
+WantedBy=timers.target

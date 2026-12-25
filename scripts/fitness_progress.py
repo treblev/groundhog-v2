@@ -15,8 +15,7 @@ def main(argv=None):
     period = parser.parse_args(argv).period
     weekly = period == "weekly"
     python = [sys.executable, "-u", "-m"]
-    summary = BY_NAME[f"fitness.progress.{period}"]
-    command = [*python, *summary.command]
+    command = [*python, "groundhog_service", "summarize", "activity", "--period", period]
     if weekly:
         command.append("--notify")
     result = subprocess.run(command)

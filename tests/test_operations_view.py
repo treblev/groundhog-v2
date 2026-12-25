@@ -17,7 +17,7 @@ class OperationsTests(unittest.TestCase):
                 run.records = 0
             data = snapshot(path, datetime(2026, 12, 25, 18, tzinfo=PHOENIX))
             jobs = {row["name"]: row for row in data["jobs"]}
-            self.assertEqual(len(jobs), 10)
+            self.assertEqual(len(jobs), 8)
             self.assertEqual(jobs["media.process"]["history"][0]["records"], 0)
             self.assertNotIn("private-upload-id", str(data))
             self.assertEqual(jobs["markets.weekend"]["next"][:16], "2026-12-26T17:00")

@@ -16,6 +16,9 @@ class Job:
     trigger: str
     command: tuple[str, ...]
     schedule: tuple[time, range | tuple[int, ...] | None] | None = None
+    execution: str = "event/manual"
+    timeout_seconds: int | None = None
+    failure_alert: bool = False
 
     def due(self, now: datetime) -> datetime | None:
         if self.schedule is None:
@@ -38,21 +41,21 @@ def last_due(now, scheduled_time, weekdays):
 
 JOBS = (
     Job("markets.daily", "groundhog-daily-ingestion", ("groundhog_service", "run", "daily-stocks"),
-        (time(17), range(5))),
+        (time(17), range(5)), "cron", 3900, True),
     Job("markets.weekend", "groundhog-daily-ingestion", ("groundhog_service", "run", "weekend-crypto-prices"),
-        (time(17), (5, 6))),
-    Job("fitness.sync", "groundhog-daily-ingestion", ("scripts.sync_garmin",), (time(17), range(7))),
-    Job("fitness.progress.weekly", "groundhog-activity-progress-weekly",
-        ("groundhog_service", "summarize", "activity", "--period", "weekly"), (time(18), (6,))),
-    Job("fitness.progress.monthly", "groundhog-activity-progress-monthly",
-        ("groundhog_service", "summarize", "activity", "--period", "monthly"), (time(18, 10), None)),
-    Job("journal.review", "groundhog-weekly-review", ("groundhog_service", "summarize", "weekly"),
-        (time(17), (6,))),
+        (time(17), (5, 6)), "cron", 3900, True),
+    Job("fitness.sync", "groundhog-daily-ingestion", ("scripts.sync_garmin",),
+        (time(17), range(7)), "cron", 3900, True),
+    Job("fitness.reports", "groundhog-fitness-reports", ("scripts.fitness_reports",),
+        (time(18), range(7)), "cron", 3600, True),
     Job("calendar.reminders", "groundhog-playmetrics-reminder", ("scripts.playmetrics_calendar_alert",),
-        (time(16, 30), range(1, 5))),
-    Job("media.process", "groundhog-media-worker.service", ("scripts.media_ingestion", "worker", "--once")),
-    Job("search.index", "after progress or manual", ("scripts.index_semantic_documents",)),
-    Job("notifications.deliver", "groundhog-outbox-telegram", ("scripts.openclaw_deliver_outbox",)),
+        (time(16, 30), range(1, 5)), "cron", 300, True),
+    Job("media.process", "groundhog-media-worker.service", ("scripts.media_ingestion", "worker", "--once"),
+        execution="service", failure_alert=True),
+    Job("search.index", "after progress or manual", ("scripts.index_semantic_documents",),
+        execution="event/manual", timeout_seconds=1800, failure_alert=True),
+    Job("notifications.deliver", "groundhog-outbox-telegram", ("scripts.openclaw_deliver_outbox",),
+        execution="interval", timeout_seconds=120, failure_alert=True),
 )
 BY_NAME = {job.name: job for job in JOBS}
 

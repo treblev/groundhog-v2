@@ -10,6 +10,7 @@ AMAT 2y
 AMD 2y
 AMGN 2y
 AMZN 2y
+ANT 2y
 APP 2y
 ARM 2y
 ASML 2y
@@ -60,6 +61,7 @@ MCHP 2y
 MDLZ 2y
 MELI 2y
 META 2y
+MNDY 5y
 MNST 2y
 MPWR 2y
 MRVL 2y
@@ -95,6 +97,7 @@ TRI 2y
 TSLA 2y
 TTWO 2y
 TXN 2y
+U 2y
 V 10y
 VRSK 2y
 VRTX 2y

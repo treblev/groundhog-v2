@@ -451,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--period is supported only for activity summaries")
         if args.kind == "daily":
             return _summarize(args)
-        name = "journal.review" if args.kind == "weekly" else f"fitness.progress.{args.period}"
+        name = "fitness.reports"
         with track(name, DB_PATH, occurrence=args.date.isoformat() if args.date else None) as outcome:
             return _summarize(args, outcome)
 

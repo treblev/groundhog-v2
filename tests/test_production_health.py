@@ -34,6 +34,7 @@ class ProductionHealthTests(unittest.TestCase):
             "nextRunAtMs": millis(datetime(2026, 12, 25, 17)),
         }} for name in health.JOBS}
         self.jobs["groundhog-daily-ingestion"]["state"]["lastRunAtMs"] = millis(self.now.replace(minute=0))
+        self.jobs["groundhog-fitness-reports"]["state"]["lastRunAtMs"] = millis(datetime(2026, 12, 24, 18))
         with connect(self.path) as con:
             con.execute("""
                 INSERT INTO agent_runs (id, job_name, started_at, finished_at, status)
@@ -59,11 +60,11 @@ class ProductionHealthTests(unittest.TestCase):
 
     def test_monthly_and_weekly_due_times(self):
         self.assertEqual(
-            health.last_due(datetime(2027, 1, 1, 18, 9), *health.JOBS["groundhog-activity-progress-monthly"]),
-            datetime(2026, 12, 1, 18, 10),
+            health.last_due(datetime(2027, 1, 1, 18, 9), *health.JOBS["groundhog-fitness-reports"]),
+            datetime(2027, 1, 1, 18),
         )
-        self.jobs["groundhog-weekly-review"]["state"]["lastRunAtMs"] = None
-        self.assertEqual(self.problems(), ["groundhog-weekly-review: missed scheduled start"])
+        self.jobs["groundhog-fitness-reports"]["state"]["lastRunAtMs"] = None
+        self.assertEqual(self.problems(), ["groundhog-fitness-reports: missed scheduled start"])
 
     def test_missed_start_failed_process_and_stale_data_in_one_report(self):
         self.jobs["groundhog-daily-ingestion"]["state"]["lastRunAtMs"] = None

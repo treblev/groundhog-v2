@@ -93,8 +93,7 @@ class JobHistoryTests(unittest.TestCase):
 
     def test_run_delegates_once_without_a_shell(self):
         with patch.object(jobs.os, "execv", side_effect=SystemExit) as execute, self.assertRaises(SystemExit):
-            jobs.main(["run", "fitness.progress.weekly", "--notify"])
+            jobs.main(["run", "fitness.reports", "--notify"])
         execute.assert_called_once_with(sys.executable, [
-            sys.executable, "-u", "-m", "groundhog_service", "summarize",
-            "activity", "--period", "weekly", "--notify",
+            sys.executable, "-u", "-m", "scripts.fitness_reports", "--notify",
         ])

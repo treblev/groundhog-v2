@@ -6,7 +6,8 @@ import {
 } from "@modelcontextprotocol/ext-apps/app-bridge";
 
 const root = "/groundhog/tradingview";
-const operations = location.pathname === root + "/operations";
+const cleanOperations = location.pathname.replace(/\/$/, "") === "/groundhog/operations";
+const operations = location.pathname === root + "/operations" || cleanOperations;
 if (operations) document.title = "Groundhog Operations";
 const entry = operations ? "show_operations" : "show_chart";
 async function openChart() {

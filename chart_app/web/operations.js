@@ -3,8 +3,7 @@ const app = new App({name:"Groundhog Operations", version:"1"}, {});
 const refresh = document.querySelector("#refresh"), stamp = document.querySelector("#time");
 const names = {
   "markets.daily":"Stocks and Bitcoin", "markets.weekend":"Weekend Bitcoin",
-  "fitness.sync":"Garmin", "fitness.progress.weekly":"Weekly fitness",
-  "fitness.progress.monthly":"Monthly fitness", "journal.review":"Journal review",
+  "fitness.sync":"Garmin", "fitness.reports":"Fitness reports",
   "calendar.reminders":"Calendar reminders", "media.process":"Media processing",
   "search.index":"Search indexing", "notifications.deliver":"Telegram delivery"
 };
@@ -41,7 +40,9 @@ function render(response){
     const state=job.state;
     put(line,"b",state==="untracked"?"No recorded run":state,state==="succeeded"?"": ["running","untracked"].includes(state)?"neutral":"warn");
     put(summary,"small","Last success "+date(job.success)+"   ·   "+(job.next?"Next planned "+date(job.next):triggers[job.name]??job.trigger));
-    put(d,"p",job.trigger);
+    const timeout = job.timeout_seconds == null ? "no fixed timeout" : "timeout "+job.timeout_seconds+"s";
+    const alert = job.failure_alert ? "failure alert on" : "failure alert off";
+    put(d,"p",job.trigger+" · "+job.execution+" · "+timeout+" · "+alert);
     if(!job.history.length){put(d,"p","No attempt recorded since tracking began.");return;}
     const table=put(put(d,"div","","scroll"),"table"), head=put(table,"tr");
     for(const label of ["Started","Result","Attempt","Records","Duration","Lock wait","Error"])put(head,"th",label);
