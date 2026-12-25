@@ -100,11 +100,15 @@ def check_markets(con, now, cron, units, problems):
             trigger = None
         # Keep the final timer launch visible until the new weekend slot runs.
         previous = units[TIMER].get("LastTriggerUSec")
+        if previous in (None, "", "n/a"):
+            previous = units[CRYPTO].get("ExecMainStartTimestamp")
+        failed_legacy = False
         if weekend and not trigger and previous and previous != "n/a":
             try:
                 legacy = datetime.strptime(previous.rsplit(" ", 1)[0], "%a %Y-%m-%d %H:%M:%S")
                 if legacy.date() == due.date():
                     trigger = legacy
+                    failed_legacy = units[CRYPTO].get("Result") == "exit-code"
             except ValueError:
                 pass
         result[job] = {"due": due, "trigger": trigger, "started": started,
@@ -115,7 +119,9 @@ def check_markets(con, now, cron, units, problems):
             problems.append(f"{job}: startup failed ({failure['error_type']})")
         if status == "failed":
             problems.append(f"{job}: latest recorded run failed")
-        if now >= due + GRACE and (not trigger or trigger < due) and (not started or started < due):
+        if failed_legacy and (not started or started < due):
+            problems.append(f"{job}: previous timer launched but process failed before recording a run")
+        elif now >= due + GRACE and (not trigger or trigger < due) and (not started or started < due):
             problems.append(f"{job}: missed scheduled start")
         elif trigger and trigger >= due and now >= trigger + GRACE and (not started or started < due):
             problems.append(f"{job}: trigger without a run record")
