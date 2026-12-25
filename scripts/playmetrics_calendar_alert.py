@@ -29,6 +29,8 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scheduler.history import track
+
 
 DEFAULT_TIMEZONE = "America/Phoenix"
 ACTIVE_WEEKDAYS = {1, 2, 3, 4}  # Tuesday-Friday
@@ -412,7 +414,9 @@ def _send_telegram(target: str, message: str) -> None:
         raise RuntimeError(f"Telegram delivery did not report success: {result!r}")
 
 
-def run(args: argparse.Namespace) -> int:
+def run(args: argparse.Namespace, outcome=None) -> int:
+    if outcome is not None:
+        outcome.records = 0
     timezone = ZoneInfo(args.timezone)
     run_date = (
         date.fromisoformat(args.date) if args.date else datetime.now(timezone).date()
@@ -453,6 +457,8 @@ def run(args: argparse.Namespace) -> int:
         return 0
 
     _send_telegram(args.telegram_target, message)
+    if outcome is not None:
+        outcome.records = 1
     state["sent"][key] = {
         "message": message,
         "sentAt": datetime.now(timezone).isoformat(),
@@ -513,7 +519,9 @@ def main() -> int:
     if not args.state_path:
         parser.error("set --state-path or PLAYMETRICS_STATE_PATH")
     try:
-        return run(args)
+        occurrence = date.fromisoformat(args.date).isoformat() if args.date else None
+        with track("calendar.reminders", occurrence=occurrence, dry_run=args.dry_run) as outcome:
+            return run(args, outcome)
     except (RuntimeError, subprocess.TimeoutExpired, ValueError) as error:
         print(f"PlayMetrics reminder failed: {error}", file=sys.stderr)
         return 1

@@ -13,6 +13,7 @@ from pathlib import Path
 import duckdb
 
 from config.settings import DB_LOCK_TIMEOUT_SECONDS, database_lock_path
+from scheduler.history import add_lock_wait
 
 _owners_guard = threading.Lock()
 _owners: set[tuple[str, int]] = set()
@@ -81,7 +82,8 @@ def connect(db_path: Path | str, *, read_only: bool = False,
             raise RuntimeError("Close the current database connection before opening another in the same thread.")
         _owners.add(owner)
     lock_file = None
-    deadline = time.monotonic() + timeout
+    waiting_since = time.monotonic()
+    deadline = waiting_since + timeout
     try:
         lock_file = database_lock_path(path).open("a+b")
         while True:
@@ -90,8 +92,10 @@ def connect(db_path: Path | str, *, read_only: bool = False,
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
+                    add_lock_wait(time.monotonic() - waiting_since)
                     raise DatabaseLockTimeout(f"Timed out after {timeout:g}s waiting for database access: {path}") from None
                 time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+        add_lock_wait(time.monotonic() - waiting_since)
         while True:
             try:
                 connection = duckdb.connect(str(path), read_only=read_only)

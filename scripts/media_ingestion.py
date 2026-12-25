@@ -4,6 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scheduler.history import track
+
 import argparse
 import hashlib
 import json
@@ -601,7 +603,7 @@ def process_one_job(
         started_at=job["created_at"],
     )
     spool_path = Path(job["spool_path"])
-    with use_trace(trace):
+    with track("media.process", db_path, occurrence=job["id"]) as outcome, use_trace(trace):
         try:
             reference_date = datetime.fromtimestamp(spool_path.stat().st_mtime, PHOENIX).date()
             date_hint = _date_hint_from_caption(job.get("caption"))
@@ -626,10 +628,13 @@ def process_one_job(
             _validate_result(job, result)
             _finish_success(db_path, job, result)
             record_count = _result_count(job, result)
+            outcome.records = record_count
             trace.end("passed", job_id=job["id"], records=record_count)
             return {"id": job["id"], "status": "imported", "records": record_count}
         except Exception as error:
             status = _finish_failure(db_path, job, error)
+            outcome.status = status
+            outcome.error_type = type(error).__name__
             if status == "needs_review":
                 trace.end("failed", str(error), job_id=job["id"], job_status=status)
             return {"id": job["id"], "status": status, "error": str(error)}

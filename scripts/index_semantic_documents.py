@@ -4,6 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scheduler.history import track
+
 import argparse
 import json
 
@@ -39,6 +41,15 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    with track("search.index", dry_run=args.dry_run) as outcome:
+        results = _index(args)
+        outcome.records = sum(item.get("embedded", item.get("writes", 0)) for item in results.values())
+    output = results[args.domain] if args.domain != DOMAIN_ALL else results
+    print(json.dumps(output, sort_keys=True))
+    return 0
+
+
+def _index(args):
     results = {}
     if args.domain in {DOMAIN_WORKOUT, DOMAIN_ALL}:
         results[DOMAIN_WORKOUT] = sync_workout_embeddings(dry_run=args.dry_run)
@@ -52,9 +63,7 @@ def main() -> int:
         results[DOMAIN_MEMORY] = sync_memory_embeddings(dry_run=args.dry_run)
     if args.domain in {DOMAIN_SUMMARY, DOMAIN_ALL}:
         results[DOMAIN_SUMMARY] = sync_artifact_embeddings(dry_run=args.dry_run)
-    output = results[args.domain] if args.domain != DOMAIN_ALL else results
-    print(json.dumps(output, sort_keys=True))
-    return 0
+    return results
 
 
 if __name__ == "__main__":

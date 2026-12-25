@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import duckdb
+from scheduler.history import track
 from config.database import connect as connect_db
 
 from agent.activity_progress import generate_activity_progress_notes
@@ -187,6 +188,11 @@ def _start_market_run(job_name: str) -> str:
 
 def run_daily_stocks() -> None:
     """Run daily stock ingestion, analytics, and alert generation."""
+    with track("markets.daily", DB_PATH) as outcome:
+        _daily_stocks(outcome)
+
+
+def _daily_stocks(outcome):
     run_id = _start_market_run(DAILY_STOCKS_JOB)
 
     try:
@@ -224,7 +230,9 @@ def run_daily_stocks() -> None:
             f"{stock_stats.get('rows_inserted', 0)} price row(s) inserted; "
             f"prices through {latest_price_date}."
         )
+        outcome.records = stock_stats.get("rows_inserted", 0)
         if issues:
+            outcome.status = "partial"
             message += f" Data issues: {', '.join(issues)}."
         if fallback_tickers:
             message += f" Intraday fallback used: {', '.join(fallback_tickers)}."
@@ -248,6 +256,11 @@ def run_daily_stocks() -> None:
 
 def run_weekend_crypto_prices() -> None:
     """Fetch the weekend BTC-USD price without rerunning equities or alerts."""
+    with track("markets.weekend", DB_PATH) as outcome:
+        _weekend_crypto(outcome)
+
+
+def _weekend_crypto(outcome):
     run_id = _start_market_run(WEEKEND_CRYPTO_JOB)
 
     try:
@@ -255,13 +268,17 @@ def run_weekend_crypto_prices() -> None:
         quote = stocks.fetch_latest_intraday_price("BTC-USD")
         if quote is None:
             print("No intraday BTC-USD quote returned; falling back to daily history.")
-            stocks.run(tickers={"BTC-USD"})
+            stats = stocks.run(tickers={"BTC-USD"})
+            outcome.records = stats["rows_inserted"]
+            if stats["errors"] or stats["no_data"]:
+                outcome.status = "partial"
         else:
             con = connect_db(str(DB_PATH))
             try:
                 stocks.upsert_current_price(con, quote)
             finally:
                 con.close()
+            outcome.records = 1
             print(f"Stored BTC-USD price for {quote[0]}.")
     except Exception:
         error_text = traceback.format_exc()
@@ -432,49 +449,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("summarize activity requires --period weekly|monthly")
         if args.kind != "activity" and args.period is not None:
             parser.error("--period is supported only for activity summaries")
-        review_date = args.date
-        if args.kind == "weekly" and review_date is None:
-            from agent.weekly_reviewer import latest_completed_week_end
-
-            review_date = latest_completed_week_end(datetime.now(PHOENIX).date())
-        init_db(DB_PATH)
-        con = connect_db(str(DB_PATH))
-        try:
-            prioritize_pending_outbox(con)
-            if args.kind == "daily":
-                content = generate_daily_summary(con, review_date)
-            elif args.kind == "weekly":
-                content = generate_weekly_review(con, review_date)
-            else:
-                content = generate_activity_progress_notes(
-                    con, args.period, review_date, today=datetime.now(PHOENIX).date()
-                )
-            if args.kind == "weekly" and args.notify:
-                weekly_review_key = f"weekly_review_generated:{review_date.isoformat()}"
-                if record_event(
-                    con,
-                    event_type="weekly_review_generated",
-                    source="groundhog_service",
-                    subject_type="weekly_review",
-                    subject_id=review_date.isoformat(),
-                    payload={
-                        "message": content,
-                        "week_start": (review_date - timedelta(days=6)).isoformat(),
-                        "week_end": review_date.isoformat(),
-                    },
-                    dedupe_key=weekly_review_key,
-                ):
-                    enqueue_event(con, event_id_for(weekly_review_key))
-                prioritize_pending_outbox(con)
-        finally:
-            con.close()
-        if args.kind == "weekly" and args.notify:
-            print(f"Weekly review queued for week ending {review_date}.")
-        elif args.kind == "activity" and args.notify:
-            print(_activity_notification(content))
-        else:
-            print(json.dumps(content, default=_json_default, sort_keys=True) if isinstance(content, dict) else content)
-        return 0
+        if args.kind == "daily":
+            return _summarize(args)
+        name = "journal.review" if args.kind == "weekly" else f"fitness.progress.{args.period}"
+        with track(name, DB_PATH, occurrence=args.date.isoformat() if args.date else None) as outcome:
+            return _summarize(args, outcome)
 
     if args.command == "query":
         try:
@@ -490,6 +469,56 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     print(json.dumps(get_status(), default=_json_default, sort_keys=True))
+    return 0
+
+
+def _summarize(args, outcome=None):
+    review_date = args.date
+    if args.kind == "weekly" and review_date is None:
+        from agent.weekly_reviewer import latest_completed_week_end
+
+        review_date = latest_completed_week_end(datetime.now(PHOENIX).date())
+    init_db(DB_PATH)
+    con = connect_db(str(DB_PATH))
+    try:
+        prioritize_pending_outbox(con)
+        if args.kind == "daily":
+            content = generate_daily_summary(con, review_date)
+        elif args.kind == "weekly":
+            content = generate_weekly_review(con, review_date)
+        else:
+            content = generate_activity_progress_notes(
+                con, args.period, review_date, today=datetime.now(PHOENIX).date()
+            )
+        if args.kind == "weekly":
+            outcome.records = 1
+        elif args.kind == "activity" and "activities" in content:
+            outcome.records = len(content["activities"]) + 1
+        if args.kind == "weekly" and args.notify:
+            weekly_review_key = f"weekly_review_generated:{review_date.isoformat()}"
+            if record_event(
+                con,
+                event_type="weekly_review_generated",
+                source="groundhog_service",
+                subject_type="weekly_review",
+                subject_id=review_date.isoformat(),
+                payload={
+                    "message": content,
+                    "week_start": (review_date - timedelta(days=6)).isoformat(),
+                    "week_end": review_date.isoformat(),
+                },
+                dedupe_key=weekly_review_key,
+            ):
+                enqueue_event(con, event_id_for(weekly_review_key))
+            prioritize_pending_outbox(con)
+    finally:
+        con.close()
+    if args.kind == "weekly" and args.notify:
+        print(f"Weekly review queued for week ending {review_date}.")
+    elif args.kind == "activity" and args.notify:
+        print(_activity_notification(content))
+    else:
+        print(json.dumps(content, default=_json_default, sort_keys=True) if isinstance(content, dict) else content)
     return 0
 
 

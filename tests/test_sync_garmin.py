@@ -16,6 +16,9 @@ class GarminSyncTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        db = patch("config.settings.DB_PATH", Path(self.temp.name) / "test.duckdb")
+        db.start()
+        self.addCleanup(db.stop)
         self.source = Path(self.temp.name) / "garmin.db"
         self.argv = ["--extractor", str(Path(self.temp.name) / "garmin"),
                      "--source-db", str(self.source)]

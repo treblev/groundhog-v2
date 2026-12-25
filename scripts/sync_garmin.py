@@ -15,6 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scheduler.history import track
+
 from ingestion.garmin import import_garmin
 from config.settings import database_lock_path
 
@@ -127,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         "--end-date",
         end_date.isoformat(),
     ]
-    with _handle_termination(), _sync_lock(args.source_db):
+    with track("fitness.sync", args.groundhog_db) as outcome, _handle_termination(), _sync_lock(args.source_db):
         with _progress("extraction"):
             _run_extractor(command, args.extractor_timeout_seconds)
         with _progress("database import (including lock waits)"):
@@ -138,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
                 end_date=end_date,
                 only_missing=not args.refresh_existing,
             )
+        outcome.records = summary["activities_imported"]
         print(json.dumps(summary, sort_keys=True), flush=True)
     return 0
 

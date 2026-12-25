@@ -17,6 +17,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scheduler.history import track
+
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
@@ -146,6 +148,14 @@ async def main() -> int:
     if not args.target:
         parser.error("set --target or OPENCLAW_TELEGRAM_TARGET")
 
+    with track("notifications.deliver", dry_run=args.dry_run) as outcome:
+        code = await _deliver_pending(args, outcome)
+        if code:
+            outcome.failed("OutboxReadError" if code == 2 else "DeliveryError")
+        return code
+
+
+async def _deliver_pending(args, outcome):
     try:
         pending = await _call_groundhog_tool("get_pending_outbox", {"limit": args.limit})
     except RuntimeError as error:
@@ -154,6 +164,7 @@ async def main() -> int:
     if not isinstance(pending, list):
         print(f"Unexpected get_pending_outbox result: {pending!r}", file=sys.stderr)
         return 2
+    outcome.records = 0
     if not pending:
         print("Groundhog outbox: no pending items.")
         return 0
@@ -189,6 +200,7 @@ async def main() -> int:
             print(f"Would deliver Groundhog outbox item: {outbox_id}")
         delivered += 1
 
+    outcome.records = delivered
     action = "would_deliver" if args.dry_run else "delivered"
     print(f"Groundhog outbox delivery complete: {action}={delivered} failed={failed}")
     return 1 if failed else 0

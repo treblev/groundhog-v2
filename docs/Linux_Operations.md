@@ -11,6 +11,40 @@ Current Linux deployment assumptions:
 - Ollama: `http://Vijays-MacBook-Pro.local:11434`
 - Privacy: local Ollama only; no OpenAI or Anthropic fallback
 
+## Job execution and history
+
+From the repo root with the service environment loaded, use:
+
+```bash
+venv/bin/python -m scheduler.jobs list
+venv/bin/python -m scheduler.jobs status
+venv/bin/python -m scheduler.jobs history fitness.sync --limit 5
+venv/bin/python -m scheduler.jobs run search.index --help
+```
+
+`run` forwards arguments to the existing command. Supply the same inputs and
+notification flags as for a direct invocation. It runs one job, without launching
+downstream commands. `media.process` requests a single worker pass. Existing
+OpenClaw schedules, systemd timers and workers keep their current commands.
+Restart a long-running worker after deploying the code to load tracking.
+
+`status` shows the latest attempt and last success. For fixed Phoenix schedules,
+check `due_status` too. An unobserved slot has no matching attempt yet, even if
+the previous run succeeded. This includes slots before installation. A success
+with zero records means the job ran. A null count means no count was reported.
+Interrupted means the recorded PID was gone when checked on the same host.
+
+Scheduled jobs default to the most recent due slot. Explicit date overrides use
+a separate date key. Media attempts share a queue ID. Index and delivery runs
+use their start time. Attempt numbers track reruns without scheduling retries
+or suppressing side effects. Check delivery state before replaying a job.
+
+History lives beside DuckDB in a local `.jobs.sqlite` file. It records elapsed
+time, managed database lock waits and error types without storing payloads.
+Dry runs skip tracking. Empty successful delivery polls expire after 14 days.
+Market jobs retain their existing DuckDB `agent_runs` records. If history is
+unavailable, the job warns on stderr and continues.
+
 ## Database Access Coordination
 
 Groundhog serializes database connections across processes and threads with an

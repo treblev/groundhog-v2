@@ -50,6 +50,11 @@ class OpenClawDeliverOutboxTests(unittest.TestCase):
 
 class OutboxAcknowledgmentTests(unittest.IsolatedAsyncioTestCase):
     async def test_sent_item_is_counted_only_after_matching_acknowledgment(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = patch("config.settings.DB_PATH", Path(temp.name) / "test.duckdb")
+        db.start()
+        self.addCleanup(db.stop)
         pending = [{"id": "synthetic-outbox", "payload": {"message": "Synthetic alert"}}]
         for acknowledgment, expected_exit in (
             ([{"id": "synthetic-outbox", "status": "delivered"}], 0),

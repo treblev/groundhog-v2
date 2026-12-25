@@ -3,6 +3,7 @@ import json
 import os
 from datetime import datetime, time, timedelta
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 
@@ -14,16 +15,11 @@ from chart_app.stock_alerts import MARKET_HOLIDAYS, PHOENIX
 from config.database import connect
 from config.settings import DB_PATH
 
-# Phoenix wall times and Python weekdays. The monthly job runs on the first.
-JOBS = {
-    "groundhog-daily-stocks": (time(17), range(5)),
-    "groundhog-garmin-sync": (time(17), range(7)),
-    "groundhog-playmetrics-reminder": (time(16, 30), range(1, 5)),
-    "groundhog-weekly-review": (time(17), (6,)),
-    "groundhog-activity-progress-weekly": (time(18), (6,)),
-    "groundhog-activity-progress-monthly": (time(18, 10), None),
-    "groundhog-outbox-telegram": None,
-}
+from scheduler.jobs import JOBS as REGISTRY, last_due
+from scheduler.history import status as job_status
+
+JOBS = {job.trigger: job.schedule for job in REGISTRY if job.trigger.startswith("groundhog-")
+        and not job.trigger.endswith((".timer", ".service"))}
 SERVICES = ("openclaw-gateway.service", "groundhog-media-worker.service", "groundhog-chart.service")
 TIMER = "groundhog-crypto.timer"
 CRYPTO = "groundhog-crypto.service"
@@ -42,18 +38,6 @@ def unit_state(name):
               "LastTriggerUSec", "ExecMainStartTimestamp")
     raw = command("systemctl", "--user", "show", name, *("-p" + field for field in fields))
     return dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
-
-
-def last_due(now, scheduled_time, weekdays):
-    day = now.date()
-    if now.time() < scheduled_time:
-        day -= timedelta(days=1)
-    if weekdays is None:
-        day = day.replace(day=1)
-    else:
-        while day.weekday() not in weekdays:
-            day -= timedelta(days=1)
-    return datetime.combine(day, scheduled_time)
 
 
 def market_day(day):
@@ -181,6 +165,7 @@ def main():
         now = datetime.now(PHOENIX).replace(tzinfo=None)
         with connect(DB_PATH, read_only=True, timeout=5) as con:
             snapshot = report(now, jobs, units, con)
+        snapshot["job_history"] = job_status(DB_PATH)
         releases = {}
         for name, state in units.items():
             path = state.get("WorkingDirectory")
@@ -195,7 +180,7 @@ def main():
             snapshot["problems"].append("Groundhog services use different revisions")
         if len({r["checkout"] for r in releases.values()}) > 1:
             snapshot["problems"].append("Groundhog services use multiple checkouts")
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, duckdb.Error) as error:
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, sqlite3.Error, duckdb.Error) as error:
         print(json.dumps({"incomplete": type(error).__name__}))
         return 2
     print(json.dumps(snapshot, indent=2, default=str))
