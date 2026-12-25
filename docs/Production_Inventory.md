@@ -1,0 +1,62 @@
+# Groundhog production inventory
+
+System76 snapshot from December 24, 2026. Run [the health report](../scripts/production_health.py) as the Linux user `openclaw` from the release checkout with the production `GROUNDHOG_DB_PATH` set.
+
+```sh
+venv/bin/python scripts/production_health.py
+```
+
+The report reads OpenClaw, systemd, Git and DuckDB. It exits with 0 for healthy checks, 1 for detected problems and 2 for an incomplete inspection. It never initializes the schema, starts a job or sends notifications. The database read uses the shared lock with a five-second timeout.
+
+It compares scheduled starts with the latest trigger after a five-minute grace period. For stock and crypto jobs it also checks the latest run record and output dates. Weekday triggers include market holidays. Equity freshness follows the chart's trading calendar. BTC can be updated by either market job. A current price can coexist with a failed weekend run.
+
+The report shows the checked-out revision and whether tracked edits exist. A running process can still have an older version loaded. Confirm a restart and smoke test after switching releases. Other jobs currently report scheduler outcomes only.
+
+## Production ownership
+
+Both checkouts were at `86ab860`. The core checkout at `~/apps/groundhog` has three local watchlist additions. The chart checkout at `~/apps/groundhog-v2` has untracked macOS metadata. The tracked chart source matched in both, and an in-memory rebuild matched all three served files byte for byte.
+
+| Owner | Trigger | Expected output |
+| --- | --- | --- |
+| OpenClaw gateway | User service | Cron, Telegram and tool routing |
+| Core media worker | User service | Queued uploads processed or marked for review |
+| Chart service | User service and portal request | Chart, watchlist and alert UI over HTTP MCP |
+| Core Groundhog and Calendar MCP | OpenClaw stdio requests | Local facts and calendar operations |
+| Kagi MCP | OpenClaw request | External search results |
+| OpenClaw main | Chat and daily morning brief at 07:00 Phoenix | Assistant response and brief |
+| OpenClaw memory | Daily promotion at 03:00, scheduler default zone | Memory updates |
+| Groundhog Private and Scout | Configured agents | Verify routing and permissions before merging roles |
+
+The six enabled Groundhog plugins belong to the gateway. The ask, spending, stock notes and weekly review routers dispatch direct commands. Media ingress queues attachments and request tracing writes local diagnostics. Confirm the loaded plugin paths when staging a release.
+
+### Groundhog jobs
+
+OpenClaw runs the first seven commands from the core checkout. All calendar times use Phoenix time. The last column describes the result to verify independently of the scheduler.
+
+| Job | Trigger | Expected output |
+| --- | --- | --- |
+| `groundhog-outbox-telegram` | Every 30 seconds | Pending notifications delivered or marked for retry |
+| `groundhog-playmetrics-reminder` | Tue–Fri 16:30 | Reminder when an event qualifies |
+| `groundhog-daily-stocks` | Mon–Fri 17:00 | Prices, signals, alert events and run record |
+| `groundhog-garmin-sync` | Daily 17:00 | Missing activities imported from the seven-day window |
+| `groundhog-weekly-review` | Sun 17:00 | Weekly review and notification |
+| `groundhog-activity-progress-weekly` | Sun 18:00 | Weekly progress, index and notification |
+| `groundhog-activity-progress-monthly` | First day 18:10 | Monthly progress and index |
+| `groundhog-crypto.timer` | Sat–Sun 17:00, systemd | BTC price and run record |
+
+Disabled entries include the legacy stocks and media timers, `heartbeat-main` and `Proactive check (groundhog-private)`. Keep manual service units distinct from active triggers.
+
+## December 20 crypto incident
+
+The timer fired at 17:00:21. The process exited with status 1 at 17:02:22. The latest crypto run record was from December 19. The retained user journal starts December 22. The cause remains unknown. The elapsed time is consistent with the default database lock timeout, but there is no surviving traceback to prove it.
+
+The market runner now saves the timestamp and exception class alongside the configured database if schema initialization, connection or run creation fails. It keeps one record per job and re-raises the original error. The report ignores older failures after a newer run starts. Errors before Python reaches the runner still depend on systemd evidence.
+
+## Release and rollback checklist
+
+1. Save the exact deployed revisions, service definitions, OpenClaw paths, enabled schedules and effective watchlist locally. Check for a recoverable database backup. Keep the three local additions out of Git.
+2. Stage the candidate release separately. Apply the saved watchlist locally and compare the parsed symbol and period pairs. Build the chart and run the offline suite. Record the revision and build checksums.
+3. Rehearse switching back to the previous release in staging. Verify all paths, watchlist contents and chart assets before proceeding. Keep both production checkouts available.
+4. Outside job and upload windows, switch the chart to the verified core release first. Check the portal, alert history and watchlist. Then verify the worker, gateway, plugin, MCP and cron paths. Preserve current triggers and the shared database path.
+5. Run the health report and inspect the next natural stock and weekend runs. If checks fail, restore the saved definitions and release paths, reload affected units and verify the previous chart and worker. Avoid replaying notification jobs during rollback.
+6. Retire the old checkout only after a successful rollback rehearsal and verification that no active configuration points to it.

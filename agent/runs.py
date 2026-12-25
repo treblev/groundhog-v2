@@ -1,5 +1,10 @@
 """Durable lifecycle records for Groundhog jobs."""
+from datetime import datetime
+import json
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import duckdb
 
@@ -35,3 +40,18 @@ def finish_run(
         """,
         [status, error_text, run_id],
     )
+
+def startup_failure_path(db_path: Path, job_name: str) -> Path:
+    return db_path.with_name(f"{db_path.name}.{job_name}.startup.json")
+
+
+def record_start_failure(db_path: Path, job_name: str, error: Exception) -> None:
+    """Keep one sanitized failure per job even when the database cannot open."""
+    path = startup_failure_path(db_path, job_name)
+    record = {
+        "at": datetime.now(ZoneInfo("America/Phoenix")).isoformat(),
+        "error_type": type(error).__name__,
+    }
+    with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
+        json.dump(record, output)
+    Path(output.name).replace(path)

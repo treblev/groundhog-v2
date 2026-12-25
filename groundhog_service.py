@@ -18,7 +18,7 @@ from config.database import connect as connect_db
 from agent.activity_progress import generate_activity_progress_notes
 from agent.events import event_id_for, record_event
 from agent.outbox import enqueue_event
-from agent.runs import finish_run, start_run
+from agent.runs import finish_run, record_start_failure, start_run
 from agent.summaries import generate_daily_summary, generate_weekly_review, prioritize_pending_outbox
 from analytics import alerts, signals
 from config.settings import DB_PATH
@@ -172,14 +172,22 @@ def _finish_run(
         con.close()
 
 
+def _start_market_run(job_name: str) -> str:
+    try:
+        init_db(DB_PATH)
+        with connect_db(str(DB_PATH)) as con:
+            return start_run(con, job_name)
+    except Exception as error:
+        try:
+            record_start_failure(DB_PATH, job_name, error)
+        except OSError:
+            print("Could not persist startup failure", file=sys.stderr)
+        raise
+
+
 def run_daily_stocks() -> None:
     """Run daily stock ingestion, analytics, and alert generation."""
-    init_db(DB_PATH)
-    con = connect_db(str(DB_PATH))
-    try:
-        run_id = start_run(con, DAILY_STOCKS_JOB)
-    finally:
-        con.close()
+    run_id = _start_market_run(DAILY_STOCKS_JOB)
 
     try:
         con = connect_db(str(DB_PATH), read_only=True)
@@ -240,12 +248,7 @@ def run_daily_stocks() -> None:
 
 def run_weekend_crypto_prices() -> None:
     """Fetch the weekend BTC-USD price without rerunning equities or alerts."""
-    init_db(DB_PATH)
-    con = connect_db(str(DB_PATH))
-    try:
-        run_id = start_run(con, WEEKEND_CRYPTO_JOB)
-    finally:
-        con.close()
+    run_id = _start_market_run(WEEKEND_CRYPTO_JOB)
 
     try:
         print("--- Fetching weekend BTC-USD price ---")
