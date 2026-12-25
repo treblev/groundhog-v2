@@ -6,6 +6,9 @@ import {
 } from "@modelcontextprotocol/ext-apps/app-bridge";
 
 const root = "/groundhog/tradingview";
+const operations = location.pathname === root + "/operations";
+if (operations) document.title = "Groundhog Operations";
+const entry = operations ? "show_operations" : "show_chart";
 async function openChart() {
   const client = new Client(
     { name: "groundhog-chart-host", version: "1" },
@@ -23,12 +26,12 @@ async function openChart() {
     new StreamableHTTPClientTransport(new URL(root + "/mcp", location.href)),
   );
   const tools = await client.listTools();
-  const tool = tools.tools.find((t) => t.name === "show_chart");
+  const tool = tools.tools.find((t) => t.name === entry);
   const resource = await client.readResource({
     uri: tool._meta.ui.resourceUri,
   });
   const frame = document.createElement("iframe");
-  frame.title = "Groundhog market chart";
+  frame.title = operations ? "Groundhog Operations" : "Groundhog market chart";
   frame.sandbox = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox";
   // The sandboxed chart cannot read the host URL directly.
   const filterKeys = ["ticker", "from_date", "to_date", "alert_types"];
@@ -41,7 +44,7 @@ async function openChart() {
   const ticker =
     decodeURIComponent(location.pathname.slice((root + "/chart/").length)) ||
     "MNDY";
-  const query = { ticker, timeframe: "daily", period: "1y" };
+  const query = operations ? {} : { ticker, timeframe: "daily", period: "1y" };
   const bridge = new AppBridge(
     null,
     { name: "groundhog", version: "1" },
@@ -49,6 +52,10 @@ async function openChart() {
   );
   let lastRequest = 0;
   bridge.oncalltool = async (params) => {
+    if (operations) {
+      if (params.name !== entry) throw Error("Read-only Operations view");
+      return client.callTool({name:entry, arguments:{}});
+    }
     if (!["show_chart", "list_chart_symbols", "edit_chart_watchlist", "list_chart_alerts", "create_price_alert", "manage_price_rules"].includes(params.name))
       throw Error("Unknown chart tool");
     if (params.name === "list_chart_alerts" && !params.arguments?.before) {
@@ -76,7 +83,7 @@ async function openChart() {
     try {
       await bridge.sendToolInput({ arguments: query });
       await bridge.sendToolResult(
-        await client.callTool({ name: "show_chart", arguments: query }),
+        await client.callTool({ name: entry, arguments: query }),
       );
       document.querySelector("#status").hidden = true;
     } catch (err) {

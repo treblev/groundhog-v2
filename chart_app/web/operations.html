@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Groundhog Operations</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1200px;padding:clamp(14px,4vw,44px);background:#10181c;color:#e5eeeb;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header,.line{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:26px;margin:0}h2{font-size:13px;margin:24px 0 8px;text-transform:uppercase;letter-spacing:.1em;color:#9eb4bc}
+button{background:#a6edd6;color:#112024;border:0;border-radius:7px;padding:10px 18px;font-weight:650;cursor:pointer}
+small,p{color:#aec1c7}p{margin:6px 0}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+article,details[open]{background:#19272d;border-radius:8px;padding:14px}
+details{border-bottom:1px solid #304147;padding:13px 8px}summary{cursor:pointer}
+b{color:#8ae1c8}.warn{color:#ffad85}.neutral{color:#b2c2ca}strong{font-size:16px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}th,td{padding:8px;border-bottom:1px solid #37484d;font-size:13px}th{color:#adc0c8}
+</style>
+<header><h1>Groundhog Operations</h1><button id="refresh" disabled>Refresh</button></header>
+<p id="time" role="status">Loading…</p><main></main>
+<!-- bundle -->
+</html>

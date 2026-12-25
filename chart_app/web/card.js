@@ -359,7 +359,7 @@ el("add-symbol").onsubmit = event => {
   chooseSymbol(symbolInput.value);
 };
 const connection = app.connect();
-const priceRules = mountRules(connection, app, candles);
+const priceRules = document.documentElement.hasAttribute("data-readonly") ? {draw() {}, load() {}} : mountRules(connection, app, candles);
 mountStockAlerts(connection, app, (alert, timeframe, label) => {
   el("heading").focus({ preventScroll: true });
   el("heading").scrollIntoView({ block: "start" });

@@ -86,7 +86,7 @@ Garmin Connect extraction is read-only and staged outside the repository. The
 `/home/openclaw/apps/garmin-sync`; extracted data is stored at
 `/home/openclaw/data/groundhog/garmin/garmin_data.db`.
 
-OpenClaw job `groundhog-garmin-sync` runs every day at 5 PM
+OpenClaw job `groundhog-daily-ingestion` runs every day at 5 PM
 `America/Phoenix`, with no stagger. It extracts `ACTIVITIES_LIST` and
 `ACTIVITY` for the trailing seven days, then imports missing Garmin activity
 IDs into Groundhog. The job is intentionally incremental; already-imported
@@ -94,11 +94,10 @@ activities are skipped.
 
 The scheduled command runs Python unbuffered. It emits a progress heartbeat
 every 30 seconds during extraction and import, including database lock waits.
-Its idle-output limit is 300 seconds and its overall limit remains 1800 seconds.
+Each step has 1800 seconds. The parent allows 3900 seconds overall and 1850 seconds idle.
 Extraction itself is limited to 900 seconds; timeout or cancellation terminates
 and reaps the extractor process group. The Garmin job sets
-`GROUNDHOG_DB_LOCK_TIMEOUT_SECONDS=600` so a concurrent 5 PM stock job can
-finish before Garmin acquires the database.
+`GROUNDHOG_DB_LOCK_TIMEOUT_SECONDS=600` to tolerate overlapping work.
 
 A separate advisory lock beside the Garmin SQLite source prevents overlapping
 sync commands. Groundhog releases its own database lock between activities;
@@ -108,7 +107,7 @@ skipped unless `--refresh-existing` is requested.
 Inspect the job and recent runs:
 
 ```bash
-openclaw cron show groundhog-garmin-sync --json
+openclaw cron show groundhog-daily-ingestion --json
 openclaw cron runs --id af0ba297-3c99-43fa-addc-63339cb51d30 --limit 10
 ```
 
@@ -156,20 +155,19 @@ venv/bin/python tests/smoke_test.py
 
 ## Stock Jobs
 
-Equities run at 5 PM Phoenix time on weekdays. A separate `groundhog-crypto`
-timer runs at the same time on Saturday and Sunday and fetches only `BTC-USD`.
-The crypto service waits up to 600 seconds per database lock acquisition, matching
-Garmin. Sunday's weekly review holds the shared lock across its local model calls.
-A timeout during schema initialization can precede the first `agent_runs` insert.
+OpenClaw starts `groundhog-daily-ingestion` daily at 5 PM Phoenix time.
+The shared command runs `python -u -m scripts.daily_ingestion` with the Garmin
+extractor, source database and seven-day lookback arguments shown above.
+On weekdays it updates the watchlist including Bitcoin. On weekends it
+updates only Bitcoin. Garmin runs after the market step even on failure or
+timeout. A missing current BTC closing price triggers a weekday BTC-only
+recovery attempt. Any failed step or missing current BTC price fails the job.
+The Sunday review releases the database during local inference.
 
-Install the units as `openclaw`
-
-```bash
-cp deploy/systemd/user/groundhog-crypto.service ~/.config/systemd/user/
-cp deploy/systemd/user/groundhog-crypto.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now groundhog-crypto.timer
-```
+Keep the previous stock schedule and weekend timer disabled. For rollback
+outside the run window, disable combined ingestion, restore its original
+Garmin-only command and timeouts, then restore the weekday stock schedule
+and weekend timer. Check the next triggers before leaving the system.
 
 The stock pipeline should run as the `openclaw` user:
 
@@ -437,31 +435,20 @@ and no diagnostics. Logs are local at
 `/home/openclaw/data/groundhog/logs/request-traces/` and are retained for 15
 days. See `docs/Request_Tracing.md` for the record contract and `jq` examples.
 
-## OpenClaw Stock Schedule
+## OpenClaw and Operations
 
-OpenClaw is the production scheduler for weekday stock jobs. The deployed job
-is `groundhog-daily-stocks`; it runs exactly at 5:00 PM in
-`America/Phoenix` on Monday through Friday, with no stagger. It invokes the
-same `groundhog_service.py run daily-stocks` command as the manual entrypoint.
-Every successful daily run queues a Telegram completion summary through the
-Groundhog outbox, including the new-alert count, latest price date, and any
-tickers that returned no data or errors. Individual stock alerts remain separate
-outbox messages.
+Open Automations to inspect six active Groundhog schedules. The combined
+job inherited the original Garmin schedule and its older history. Earlier
+entries cannot establish that the combined command has run.
 
-Useful checks and a manual trigger:
-
-```bash
-openclaw cron show groundhog-daily-stocks --json
-openclaw cron runs
-openclaw cron run 9ca75bbb-6e16-45db-a2eb-473bc13547ce --wait --wait-timeout 30m
-```
-
-The former `groundhog-stocks.timer` systemd timer is disabled to prevent a
-duplicate 5 PM run. Keep its service installed only as a manual fallback:
-
-```bash
-systemctl --user start groundhog-stocks.service
-```
+Use the read-only Operations app in OpenClaw or the portal path
+`/groundhog/tradingview/operations`. Last success and attempt history come
+from local SQLite. Upcoming times are planned Phoenix slots. Check Automations
+for enabled state. The view reads aggregate queue ages and the latest dates
+for equities, Bitcoin and signals. It does not infer missing personal activity
+from an empty sync. Stock coverage is assessed by latest date across symbols.
+The browser chart retains its edit controls. The OpenClaw adapter exposes
+only app-visible read tools over stdio.
 
 ## Weekly Supertrend Repair
 

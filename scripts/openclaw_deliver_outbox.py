@@ -115,7 +115,7 @@ def _send_telegram(target: str, message: str, dry_run: bool) -> bool:
 
 def _deliver_item(item, target, dry_run):
     message = _format_message(item)
-    if dry_run or _payload_dict(item).get("alert_type") != "price_level":
+    if dry_run:
         return _send_telegram(target, message, dry_run)
 
     # A successful send can outlive a failed MCP acknowledgment. Serialize

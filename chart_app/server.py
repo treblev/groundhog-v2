@@ -34,11 +34,27 @@ def result(summary, payload=None, *, error=False):
                           structured_content=payload, is_error=error)
 
 
-def create_app():
-    apps = Apps()
-    apps.add_html_resource(RESOURCE, (BUILD / "card.html").read_text(), title="Groundhog TradingView")
+def create_app(*, stdio=False):
+    from chart_app.operations import snapshot
+    entrypoints = {"openai/ui": {"entrypoints": [{"type": "global"}, {"type": "thread"}]}}
+    operations = "ui://groundhog/operations/status.html"
+    chart = (BUILD / "card.html").read_text()
+    if stdio:
+        chart = chart.replace("<html ", "<html data-readonly ", 1).replace("</style>", "#add-symbol,.remove-symbol,#rules-tab,#add-alert{display:none!important}</style>", 1)
 
-    @apps.tool(resource_uri=RESOURCE, annotations=READ_ONLY)
+    apps = Apps()
+    apps.add_html_resource(RESOURCE, chart, title="Groundhog TradingView")
+
+    apps.add_html_resource(operations, (BUILD / "operations.html").read_text(), title="Groundhog Operations")
+
+    @apps.tool(resource_uri=operations, title="Groundhog Operations", visibility=["app"],
+               annotations=READ_ONLY, meta=entrypoints)
+    def show_operations() -> CallToolResult:
+        """View local workload results, expected schedules, queues and data freshness."""
+        return result("Groundhog operations", snapshot())
+
+    @apps.tool(resource_uri=RESOURCE, annotations=READ_ONLY, title="Groundhog chart",
+               visibility=["app"] if stdio else None, meta=entrypoints)
     def show_chart(ticker: str = INITIAL_WATCHLIST[0], timeframe: Timeframe = "daily", period: Period = "1y") -> CallToolResult:
         """Show stored candles, moving averages and recorded Supertrend alerts."""
         try:
@@ -65,13 +81,17 @@ def create_app():
             return result("Database busy. Try again in a moment.", error=True)
         return result(f"{len(data['alerts'])} stock alerts.", data)
 
-    @server.tool(annotations=READ_ONLY)
+    @server.tool(annotations=READ_ONLY, meta={"ui": {"visibility": ["app"]}} if stdio else None)
     def list_chart_symbols() -> CallToolResult:
         """Return the personal chart watchlist and tracked symbols for autocomplete."""
         tickers = watchlist()
         tracked = sorted({symbol for symbol, _ in load_watchlist()})
         return result(", ".join(tickers), {"symbols": tickers, "trackedSymbols": tracked,
                                                 "alertSymbols": sorted(eligible_symbols(tracked))})
+
+    if stdio:
+        # OpenClaw receives no mutation tools, even for direct MCP calls.
+        return server
 
     @server.tool(meta={"ui": {"visibility": ["app"]}})
     def edit_chart_watchlist(action: Literal["add", "remove"], ticker: str) -> CallToolResult:
@@ -106,6 +126,7 @@ def create_app():
             return result("Database busy. Try again in a moment.", error=True)
         return result("Price rules loaded.", data)
 
+    @server.custom_route(ROOT + "/operations", methods=["GET"])
     @server.custom_route(ROOT + "/chart", methods=["GET"])
     @server.custom_route(ROOT + "/chart/{ticker}", methods=["GET"])
     async def page(request):

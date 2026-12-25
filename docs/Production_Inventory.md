@@ -1,5 +1,11 @@
 # Groundhog production inventory
 
+## After consolidation
+
+Six enabled OpenClaw triggers. Daily ingestion replaces the first separate stock and Garmin commands and the weekend timer listed below. The other five schedules retain their times. Four command plugins became one. Media ingress and tracing remain separate. Only the main OpenClaw agent is registered. The chart and worker use the shared checkout. See [current operations](Linux_Operations.md).
+
+## Historical baseline
+
 System76 snapshot from December 24, 2026. Run [the health report](../scripts/production_health.py) as the Linux user `openclaw` from the release checkout with the production `GROUNDHOG_DB_PATH` set.
 
 ```sh

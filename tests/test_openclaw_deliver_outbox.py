@@ -25,6 +25,15 @@ class OpenClawDeliverOutboxTests(unittest.TestCase):
             self.assertTrue(openclaw_deliver_outbox._deliver_item(item, "demo", False))
             self.assertEqual(send.call_count, 2)
 
+    def test_review_replay_after_confirmed_send(self):
+        item = {"id": "test-review", "payload": {"message": "Synthetic"}}
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "config.settings.DB_PATH", Path(directory) / "test.duckdb"
+        ), patch.object(openclaw_deliver_outbox, "_send_telegram", return_value=True) as send:
+            for _ in range(2):
+                self.assertTrue(openclaw_deliver_outbox._deliver_item(item, "demo", False))
+            send.assert_called_once()
+
     def test_format_message_prefers_payload_message(self):
         item = {
             "event_type": "stock_alert_created",
