@@ -60,16 +60,16 @@ generated interpretations; exact calculations still use structured records.
 
 Telegram `/ask` transport, spending screenshot ingestion, and ticker-note writes bypass
 OpenClaw model routing. The registered OpenClaw
-`groundhog-ask-router` command invokes the guarded Groundhog agent directly and returns only
+`groundhog-commands` command invokes the guarded Groundhog agent directly and returns only
 its final output. The registered OpenClaw
 commands `/expense` and `/expense-category` are provided by
-`deploy/openclaw/plugins/groundhog-spending-router`. `/expense` durably queues
+`deploy/openclaw/plugins/groundhog-commands`. `/expense` durably queues
 the exact attachment for the media worker, while `/expense-category` invokes
 `ingestion.spending` directly. This deterministic route prevents the chat model
 from treating an expense upload as a general image question or repeatedly
 deciding whether to call a tool. Do not add an overlapping spending-write MCP
 tool unless the direct-command design is intentionally replaced. The
-`groundhog-stock-notes-router` plugin similarly owns `/stocks-add-notes`,
+`groundhog-commands` plugin similarly owns `/stocks-add-notes`,
 `/stocks-edit-notes`, `/stocks-delete-notes`, and `/stocks-notes`.
 
 ## Service Tool Contract

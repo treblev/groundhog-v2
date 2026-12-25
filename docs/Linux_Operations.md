@@ -11,6 +11,14 @@ Current Linux deployment assumptions:
 - Ollama: `http://Vijays-MacBook-Pro.local:11434`
 - Privacy: local Ollama only; no OpenAI or Anthropic fallback
 
+## Scheduled fitness workflow
+
+Both activity schedules call `venv/bin/python -m scripts.fitness_progress`
+with either `weekly` or `monthly`. Keep separate schedules and run records.
+A failed summary stops the workflow. Weekly sends a notification and tolerates
+a failed index step. Monthly sends none and propagates the index exit code.
+Check `search.index` separately before considering another summary run.
+
 ## Job execution and history
 
 From the repo root with the service environment loaded, use:
@@ -303,8 +311,8 @@ returns to activity-result mode.
 
 ## Spending Screenshot Intake
 
-The `groundhog-spending-router` plugin lives at
-`deploy/openclaw/plugins/groundhog-spending-router`. It registers `/expense` as
+The `groundhog-commands` plugin lives at
+`deploy/openclaw/plugins/groundhog-commands`. It registers `/expense` as
 a direct Telegram command that runs before the chat model. It copies the image
 into the durable media spool, creates a `kind=expense` job, and immediately
 replies with the short job ID. `groundhog-media-worker.service` later invokes
@@ -324,15 +332,19 @@ and amount pairs within a three-day posting window. Circle K merchant names are
 always categorized as `beer`. It does not change the default activity, plan, or
 sleep image routes.
 
-Install and verify it as `openclaw`:
+The same plugin also registers stock notes, ask and weekly review. Install it once.
+For upgrades, back up the gateway config, replace the four previous router entries
+and allow-list items with `groundhog-commands`, and replace the old plugin paths
+with the new directory. Archive old installed copies outside extensions.
+Restore both config and checkout together for rollback. For a fresh install:
 
 ```bash
 cd /home/openclaw/apps/groundhog
-openclaw plugins install /home/openclaw/apps/groundhog/deploy/openclaw/plugins/groundhog-spending-router
-openclaw plugins enable groundhog-spending-router
+openclaw plugins install /home/openclaw/apps/groundhog/deploy/openclaw/plugins/groundhog-commands
+openclaw plugins enable groundhog-commands
 systemctl --user restart openclaw-gateway.service
 systemctl --user is-active openclaw-gateway.service
-openclaw plugins inspect groundhog-spending-router --runtime --json
+openclaw plugins inspect groundhog-commands --runtime --json
 ```
 
 After future deployments, the plugin is path-backed, so pulling `main` and
@@ -345,24 +357,16 @@ Useful database checks:
 ```bash
 venv/bin/python -c "from config.database import connect; from config.settings import DB_PATH; con=connect(str(DB_PATH)); print(con.execute('SELECT transaction_date, merchant, amount, category FROM spending ORDER BY transaction_date DESC, created_at DESC LIMIT 20').fetchall())"
 venv/bin/python -m unittest tests.test_spending_ingestion tests.test_media_ingestion
-node --test deploy/openclaw/plugins/groundhog-spending-router/core.test.js
+node --test deploy/openclaw/plugins/groundhog-commands/spending/core.test.js
 ```
 
 ## Ticker Semantic Notes
 
-The `groundhog-stock-notes-router` plugin provides direct Telegram writes for
+The `groundhog-commands` plugin provides direct Telegram writes for
 user-authored ticker research notes. It is separate from the stock alert system:
 notes are canonical, revisioned context; their Ollama embeddings are derived.
 
-Install and verify it as `openclaw` after deploying the feature branch:
-
-```bash
-cd /home/openclaw/apps/groundhog
-openclaw plugins install /home/openclaw/apps/groundhog/deploy/openclaw/plugins/groundhog-stock-notes-router
-openclaw plugins enable groundhog-stock-notes-router
-systemctl --user restart openclaw-gateway.service
-openclaw plugins inspect groundhog-stock-notes-router --runtime --json
-```
+Use the shared command plugin installed above.
 
 Runtime inspection must show `status: loaded`, commands `stocks-add-notes`,
 `stocks-edit-notes`, `stocks-delete-notes`, and `stocks-notes`, and no
@@ -370,17 +374,11 @@ diagnostics. See `docs/Stock_Semantic_Notes.md` for commands and retrieval.
 
 ## Groundhog Ask Router
 
-The `groundhog-ask-router` plugin owns Telegram `/ask` directly. It invokes the
+The `groundhog-commands` plugin owns Telegram `/ask` directly. It invokes the
 guarded local agent without letting OpenClaw's outer chat model answer, emit an
 intermediate response, or independently choose tools.
 
-```bash
-cd /home/openclaw/apps/groundhog
-openclaw plugins install /home/openclaw/apps/groundhog/deploy/openclaw/plugins/groundhog-ask-router
-openclaw plugins enable groundhog-ask-router
-systemctl --user restart openclaw-gateway.service
-openclaw plugins inspect groundhog-ask-router --runtime --json
-```
+Use the shared command plugin installed above.
 
 Runtime inspection must show `status: loaded`, command `ask`, and no
 diagnostics. Ticker-specific and broader stock questions deterministically

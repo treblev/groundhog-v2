@@ -21,7 +21,7 @@ user data, retain revisions, and never trigger a market alert or recommendation.
 
 ## Telegram commands
 
-The `groundhog-stock-notes-router` OpenClaw plugin owns writes directly; `/ask`
+The `groundhog-commands` OpenClaw plugin owns writes directly; `/ask`
 does not mutate notes.
 
 ```text

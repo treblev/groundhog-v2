@@ -78,7 +78,7 @@ Telegram bare image or image captioned /expense
     v
 OpenClaw deterministic ingress plugin
   - bare image: groundhog-media-ingress reply_dispatch hook
-  - /expense: groundhog-spending-router command
+  - /expense: groundhog-commands command
   - copy into Groundhog-owned spool
   - enqueue one typed DuckDB job
   - send receipt and mark turn handled

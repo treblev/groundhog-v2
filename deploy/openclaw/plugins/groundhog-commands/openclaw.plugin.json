@@ -1,0 +1,39 @@
+{
+  "id": "groundhog-commands",
+  "name": "Groundhog commands",
+  "description": "Local Telegram questions, expenses, stock notes and reviews.",
+  "activation": {
+    "onStartup": true,
+    "onConfigPaths": [
+      "plugins.entries.groundhog-commands"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "appDir": {
+        "type": "string"
+      },
+      "python": {
+        "type": "string"
+      },
+      "mediaRoot": {
+        "type": "string"
+      },
+      "mediaStatePath": {
+        "type": "string"
+      },
+      "dbPath": {
+        "type": "string"
+      },
+      "spoolDir": {
+        "type": "string"
+      },
+      "timeoutMs": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      }
+    }
+  }
+}

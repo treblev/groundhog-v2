@@ -3,13 +3,8 @@ import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { createMcpLog } from "./mcp-log.js";
 import { createProgressReply } from "./progress-reply.js";
-
-function textFrom(value) {
-  return typeof value === "string" ? value : "";
-}
 
 async function loadTelegram() {
   try {
@@ -56,34 +51,25 @@ function run(python, appDir, question, report, logger) {
   });
 }
 
-export default definePluginEntry({
-  id: "groundhog-ask-router",
-  name: "Groundhog ask router",
-  description: "Deterministically routes /ask questions to the guarded local Groundhog agent.",
-  register(api) {
-    const config = api.pluginConfig ?? {};
-    const appDir = textFrom(config.appDir) || "/home/openclaw/apps/groundhog";
-    const python = textFrom(config.python) || `${appDir}/venv/bin/python`;
-    let telegram;
-
-    api.registerCommand({
-      name: "ask",
-      description: "Ask a question about local Groundhog data: /ask <question>",
-      acceptsArgs: true,
-      channels: ["telegram"],
-      handler: async (ctx) => {
-        const question = (ctx.args ?? "").trim();
-        if (!question) return { text: "Usage: /ask <question about your Groundhog data>" };
-        const progress = createProgressReply(await (telegram ??= loadTelegram()), ctx);
-        let text;
-        try {
-          text = await run(python, appDir, question, progress?.report, api.logger);
-        } catch {
-          api.logger.error("Groundhog ask subprocess did not return an answer");
-          text = "Groundhog could not answer that question right now. Please try again.";
-        }
-        return progress ? await progress.finish(text) : { text };
-      },
-    });
-  },
-});
+export function registerAsk(api, { appDir, python }) {
+  let telegram;
+  api.registerCommand({
+    name: "ask",
+    description: "Ask a question about local Groundhog data: /ask <question>",
+    acceptsArgs: true,
+    channels: ["telegram"],
+    handler: async (ctx) => {
+      const question = (ctx.args ?? "").trim();
+      if (!question) return { text: "Usage: /ask <question about your Groundhog data>" };
+      const progress = createProgressReply(await (telegram ??= loadTelegram()), ctx);
+      let text;
+      try {
+        text = await run(python, appDir, question, progress?.report, api.logger);
+      } catch {
+        api.logger.error("Groundhog ask subprocess did not return an answer");
+        text = "Groundhog could not answer that question right now. Please try again.";
+      }
+      return progress ? await progress.finish(text) : { text };
+    },
+  });
+}

@@ -22,7 +22,7 @@ week.
 
 ## Telegram command
 
-After the `groundhog-weekly-review-router` plugin is installed and enabled,
+After the `groundhog-commands` plugin is installed and enabled,
 Telegram accepts:
 
 ```text
@@ -34,8 +34,8 @@ Install it from the deployed Groundhog checkout, enable it, then restart the
 Gateway:
 
 ```bash
-openclaw plugins install /home/openclaw/apps/groundhog/deploy/openclaw/plugins/groundhog-weekly-review-router
-openclaw plugins enable groundhog-weekly-review-router
+openclaw plugins install /home/openclaw/apps/groundhog/deploy/openclaw/plugins/groundhog-commands
+openclaw plugins enable groundhog-commands
 systemctl --user restart openclaw-gateway.service
 ```
 

@@ -16,7 +16,7 @@ must not depend on the chat model deciding which tool to call.
 
 - Trigger: attach one Wallet or bank transaction-list screenshot to Telegram
   with `/expense` as its caption.
-- OpenClaw owner: `groundhog-spending-router` command `expense`.
+- OpenClaw owner: `groundhog-commands` command `expense`.
 - Groundhog entrypoint: `python -m scripts.media_ingestion enqueue --kind expense`.
 - Inputs: exact image path, stable attachment identity, and Phoenix-local upload
   date derived by the worker from the spooled file.
@@ -115,7 +115,7 @@ Run locally:
 ```bash
 python -m unittest tests.test_spending_ingestion
 python -m unittest tests.test_media_ingestion
-node --test deploy/openclaw/plugins/groundhog-spending-router/core.test.js
+node --test deploy/openclaw/plugins/groundhog-commands/spending/core.test.js
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 
@@ -123,7 +123,7 @@ Verify on Linux after deployment:
 
 ```bash
 systemctl --user is-active openclaw-gateway.service
-openclaw plugins inspect groundhog-spending-router --runtime --json
+openclaw plugins inspect groundhog-commands --runtime --json
 venv/bin/python -m unittest tests.test_spending_ingestion
 ```
 

@@ -6,7 +6,7 @@ description: Answer a Telegram message beginning with /ask by running the guarde
 # Groundhog `/ask`
 
 For a direct Telegram text message that begins with `/ask`, use this skill.
-The registered `groundhog-ask-router` command normally handles this before model
+The registered `groundhog-commands` command normally handles this before model
 routing; this skill is the fallback behavior only.
 
 1. Extract everything after `/ask` as the question. If it is empty, reply: `Usage: /ask <question about your Groundhog data>`.

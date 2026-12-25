@@ -31,7 +31,7 @@ workouts ──→ semantic chunk builder ──→ Ollama embeddings ──→ 
 - **Stock research is tool-first**: the local LLM selects stock tools and structured arguments; active stock questions bypass the old phrase-to-tool shortcuts and mandatory symbol-discovery preflight. Tools cover event history/counts, latest/history states and alignment, OHLCV, price performance, ticker snapshots with notes/SMA50/200, forward alert outcomes, and coverage. Relative periods such as `2w` resolve inside tools using Phoenix time; results carry explicit windows, observation dates, and full pagination counts. No news, fundamentals, live quotes, brokerage positions, or execution data is available.
 - **Answer review**: routed, fallback, and legacy `/ask` paths share one combined grounding/disclosure reviewer with reasoning disabled, JSON output, and a 128-token output cap. Final answers receive one review; a failed check permits one correction and recheck before a fixed decline. The reviewer accepts valid rounding, abbreviated units, and supported technical interpretation, trusts tool-calculated fields, and requires event evidence for claims that an alert or crossover just occurred. Tool-selection turns are not reviewed. Run the opt-in synthetic model checks with `GROUNDHOG_LIVE_REVIEW_TESTS=1 python -m unittest tests.test_answer_review_live`; normal regression runs stay offline.
 - **Semantic retrieval**: `search_documents` indexes and ranks stored workout plans, weekly Supertrend alert history, active user-authored ticker notes, and Garmin activity-progress notes locally. Exact activity comparisons use `get_activity_progress`; exploratory history uses semantic retrieval.
-- **Direct commands**: OpenClaw's `groundhog-ask-router` handles `/ask`; `groundhog-spending-router` handles `/expense` and `/expense-category`; `groundhog-stock-notes-router` handles ticker-note writes. All bypass outer-model routing and call local code directly.
+- **Direct commands**: One Groundhog commands plugin handles ask, expenses, ticker notes and weekly review without outer-model routing.
 - **Scheduling**: OpenClaw cron under `openclaw` (stocks: 5 PM America/Phoenix on weekdays; Garmin: 5 PM daily)
 - **AI**: Ollama local only. `qwen3.6:latest` for SQL/text, `qwen3-vl:latest` for vision, `qwen3-embedding:0.6b` for memory and semantic-search embeddings. No external API calls with personal data.
 
@@ -61,11 +61,11 @@ workouts ──→ semantic chunk builder ──→ Ollama embeddings ──→ 
 | `langgraph_client/client.py` | Active agent. Uses LangChain's `create_agent()` with MCP tools wrapped as async Python functions. |
 | `scripts/ask_groundhog.py` | One-question CLI used by Telegram `/ask`; prints only the guarded agent answer. |
 | `scripts/sync_garmin.py` | Runs the read-only Garmin extractor, then imports the requested trailing date window into Groundhog. Scheduled runs skip existing activities; `--refresh-existing` is for manual repair. |
-| `deploy/openclaw/plugins/groundhog-ask-router/` | Direct OpenClaw `/ask` command that invokes `scripts.ask_groundhog` without outer-model routing. |
+| `deploy/openclaw/plugins/groundhog-commands/ask/` | Direct OpenClaw `/ask` command that invokes `scripts.ask_groundhog` without outer-model routing. |
 | `deploy/openclaw/plugins/groundhog-request-trace/` | Local JSONL tracing for ordinary OpenClaw request, LLM-call, and tool-call spans. Direct Groundhog subprocesses use `agent/request_trace.py`. |
 | `deploy/openclaw/skills/groundhog-ask/SKILL.md` | Fallback `/ask` routing instructions when the direct plugin is unavailable. |
-| `deploy/openclaw/plugins/groundhog-spending-router/` | Direct OpenClaw command plugin for `/expense` imports and `/expense-category` corrections. |
-| `deploy/openclaw/plugins/groundhog-stock-notes-router/` | Direct OpenClaw command plugin for ticker-note add/edit/delete/list actions. |
+| `deploy/openclaw/plugins/groundhog-commands/spending/` | Direct OpenClaw command plugin for `/expense` imports and `/expense-category` corrections. |
+| `deploy/openclaw/plugins/groundhog-commands/stock-notes/` | Direct OpenClaw command plugin for ticker-note add/edit/delete/list actions. |
 | `groundhog_service.py` | Service CLI for scheduled jobs, status, read-only inspection, and daily/weekly/activity summaries. |
 | `scripts/daily_stocks.sh` | Manual compatibility entrypoint to `groundhog_service.py run daily-stocks` |
 | `scripts/openclaw_deliver_outbox.py` | OpenClaw-side delivery bridge: Groundhog MCP outbox → OpenClaw Telegram → mark delivered on success. |
