@@ -479,14 +479,14 @@ def _summarize(args, outcome=None):
 
         review_date = latest_completed_week_end(datetime.now(PHOENIX).date())
     init_db(DB_PATH)
+    if args.kind == "weekly":
+        content = generate_weekly_review(Path(DB_PATH), review_date)
     con = connect_db(str(DB_PATH))
     try:
         prioritize_pending_outbox(con)
         if args.kind == "daily":
             content = generate_daily_summary(con, review_date)
-        elif args.kind == "weekly":
-            content = generate_weekly_review(con, review_date)
-        else:
+        elif args.kind == "activity":
             content = generate_activity_progress_notes(
                 con, args.period, review_date, today=datetime.now(PHOENIX).date()
             )

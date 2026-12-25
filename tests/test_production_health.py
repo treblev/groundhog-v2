@@ -24,7 +24,7 @@ class ProductionHealthTests(unittest.TestCase):
         self.now = datetime(2026, 12, 24, 17, 20)
         self.units = {name: {"ActiveState": "active"} for name in (*health.SERVICES, health.TIMER)}
         self.units[health.CRYPTO] = {"ActiveState": "inactive", "Result": "success"}
-        self.units[health.TIMER]["LastTriggerUSec"] = "Sun 2026-12-20 17:00:21 MST"
+        self.units[health.TIMER] = {"ActiveState":"inactive"}
 
         def millis(value):
             return int(value.replace(tzinfo=health.PHOENIX).timestamp() * 1000)
@@ -33,6 +33,7 @@ class ProductionHealthTests(unittest.TestCase):
             "lastRunStatus": "ok", "lastRunAtMs": millis(self.now),
             "nextRunAtMs": millis(datetime(2026, 12, 25, 17)),
         }} for name in health.JOBS}
+        self.jobs["groundhog-daily-ingestion"]["state"]["lastRunAtMs"] = millis(self.now.replace(minute=0))
         with connect(self.path) as con:
             con.execute("""
                 INSERT INTO agent_runs (id, job_name, started_at, finished_at, status)
@@ -65,19 +66,19 @@ class ProductionHealthTests(unittest.TestCase):
         self.assertEqual(self.problems(), ["groundhog-weekly-review: missed scheduled start"])
 
     def test_missed_start_failed_process_and_stale_data_in_one_report(self):
-        self.units[health.TIMER]["LastTriggerUSec"] = "Sat 2026-12-19 17:00:21 MST"
-        self.units[health.CRYPTO] = {"ActiveState": "failed", "Result": "exit-code", "ExecMainStatus": "1"}
+        self.jobs["groundhog-daily-ingestion"]["state"]["lastRunAtMs"] = None
+        self.units["groundhog-media-worker.service"] = {"ActiveState": "failed", "Result": "exit-code", "ExecMainStatus": "1"}
         with connect(self.path) as con:
             con.execute("UPDATE stock_signals SET date = '2026-12-23'")
         problems = self.problems()
-        self.assertIn("weekend_crypto_prices: missed scheduled start", problems)
-        self.assertIn("groundhog-crypto.service: failed (exit 1)", problems)
+        self.assertIn("groundhog-daily-ingestion: missed scheduled start", problems)
+        self.assertIn("groundhog-media-worker.service: inactive or failed", problems)
         self.assertIn("equity signals: stale output, expected at least 2026-12-24", problems)
 
     def test_trigger_without_run_record_even_with_fresh_prices(self):
         with connect(self.path) as con:
-            con.execute("DELETE FROM agent_runs WHERE job_name = 'weekend_crypto_prices'")
-        self.assertEqual(self.problems(), ["weekend_crypto_prices: trigger without a run record"])
+            con.execute("DELETE FROM agent_runs WHERE job_name = 'daily_stocks'")
+        self.assertEqual(self.problems(), ["daily_stocks: trigger without a run record"])
 
     def test_startup_failure_survives_database_error_and_is_superseded(self):
         with patch.object(groundhog_service, "DB_PATH", self.path), patch.object(

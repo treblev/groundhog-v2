@@ -37,11 +37,11 @@ def last_due(now, scheduled_time, weekdays):
 
 
 JOBS = (
-    Job("markets.daily", "groundhog-daily-stocks", ("groundhog_service", "run", "daily-stocks"),
+    Job("markets.daily", "groundhog-daily-ingestion", ("groundhog_service", "run", "daily-stocks"),
         (time(17), range(5))),
-    Job("markets.weekend", "groundhog-crypto.timer", ("groundhog_service", "run", "weekend-crypto-prices"),
+    Job("markets.weekend", "groundhog-daily-ingestion", ("groundhog_service", "run", "weekend-crypto-prices"),
         (time(17), (5, 6))),
-    Job("fitness.sync", "groundhog-garmin-sync", ("scripts.sync_garmin",), (time(17), range(7))),
+    Job("fitness.sync", "groundhog-daily-ingestion", ("scripts.sync_garmin",), (time(17), range(7))),
     Job("fitness.progress.weekly", "groundhog-activity-progress-weekly",
         ("groundhog_service", "summarize", "activity", "--period", "weekly"), (time(18), (6,))),
     Job("fitness.progress.monthly", "groundhog-activity-progress-monthly",

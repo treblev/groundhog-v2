@@ -83,13 +83,14 @@ def sync_artifact_embeddings(
     embedder: Callable | None = None,
     dry_run: bool = False,
     batch_size: int = 32,
+    artifact_id: str | None = None,
 ) -> dict:
     """Backfill/repair summaries, with Ollama calls outside database connections."""
     if batch_size < 1:
         raise ValueError("batch_size must be at least 1")
     con = connect_db(str(db_path), read_only=True)
     try:
-        rows = _pending(con)
+        rows = _pending(con, artifact_id)
         sources = con.execute(
             "SELECT COUNT(*) FROM derived_artifacts WHERE artifact_type IN (?, ?)",
             list(SUMMARY_TYPES),

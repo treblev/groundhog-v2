@@ -63,6 +63,7 @@ def _store_artifact(
     period_start: date,
     period_end: date,
     content: str,
+    *, embed: bool = True,
 ) -> str:
     artifact_id = _artifact_id(artifact_type, period_start, period_end)
     con.execute(
@@ -80,6 +81,8 @@ def _store_artifact(
         """,
         [artifact_id, artifact_type, period_start, period_end, content, OLLAMA_SQL_MODEL],
     )
+    if not embed:
+        return artifact_id
     try:
         embed_artifact(con, artifact_id)
     except Exception as error:

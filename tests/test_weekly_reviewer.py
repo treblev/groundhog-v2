@@ -204,6 +204,24 @@ class WeeklyReviewerTests(unittest.TestCase):
         self.assertEqual(content, "delegated review")
         generate.assert_called_once_with(self.con, WEEK_END)
 
+    def test_sunday_market_writer_can_run_during_model_calls(self):
+        from config.database import connect
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "sunday.duckdb"
+            schema.init_db(db)
+
+            def concurrent_write(*args):
+                with connect(db, timeout=0.2) as market:
+                    market.execute("CREATE TABLE IF NOT EXISTS probe (id INTEGER)")
+                    market.execute("INSERT INTO probe VALUES (1)")
+                return "Synthetic result"
+
+            with patch.object(self.reviewer, "_required_model_response", side_effect=concurrent_write):
+                self.reviewer.generate_weekly_review(db, WEEK_END)
+            with connect(db) as check:
+                self.assertEqual(check.execute("SELECT count(*) FROM probe").fetchone()[0], 5)
+
     def test_service_notification_is_explicit_and_deduplicated(self):
         with (
             patch.object(groundhog_service, "DB_PATH", self.db_path),

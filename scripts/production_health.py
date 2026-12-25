@@ -15,11 +15,12 @@ from chart_app.stock_alerts import MARKET_HOLIDAYS, PHOENIX
 from config.database import connect
 from config.settings import DB_PATH
 
-from scheduler.jobs import JOBS as REGISTRY, last_due
+from scheduler.jobs import JOBS as REGISTRY, BY_NAME, last_due
 from scheduler.history import status as job_status
 
 JOBS = {job.trigger: job.schedule for job in REGISTRY if job.trigger.startswith("groundhog-")
         and not job.trigger.endswith((".timer", ".service"))}
+JOBS["groundhog-daily-ingestion"] = (time(17), range(7))
 SERVICES = ("openclaw-gateway.service", "groundhog-media-worker.service", "groundhog-chart.service")
 TIMER = "groundhog-crypto.timer"
 CRYPTO = "groundhog-crypto.service"
@@ -45,12 +46,6 @@ def market_day(day):
     while day.weekday() >= 5 or day in holidays:
         day -= timedelta(days=1)
     return day
-
-
-def systemd_time(value):
-    if not value or value == "n/a":
-        return None
-    return datetime.strptime(value.rsplit(" ", 1)[0], "%a %Y-%m-%d %H:%M:%S")
 
 
 def cron_time(value):
@@ -94,14 +89,15 @@ def startup_failure(job, due, started):
 def check_markets(con, now, cron, units, problems):
     result = {}
     for job, weekend in (("daily_stocks", False), ("weekend_crypto_prices", True)):
-        due = last_due(now, time(17), (5, 6)) if weekend else cron["groundhog-daily-stocks"]["due"]
+        due = BY_NAME["markets.weekend" if weekend else "markets.daily"].due(now)
         row = con.execute("""
             SELECT started_at, finished_at, status FROM agent_runs
             WHERE job_name = ? ORDER BY started_at DESC LIMIT 1
         """, [job]).fetchone()
         started, finished, status = row or (None, None, None)
-        trigger = (systemd_time(units[TIMER].get("LastTriggerUSec")) if weekend
-                   else cron["groundhog-daily-stocks"]["last"])
+        trigger = cron["groundhog-daily-ingestion"]["last"]
+        if trigger and trigger.date() != due.date():
+            trigger = None
         result[job] = {"due": due, "trigger": trigger, "started": started,
                        "finished": finished, "status": status}
         failure = startup_failure(job, due, started)
@@ -110,7 +106,7 @@ def check_markets(con, now, cron, units, problems):
             problems.append(f"{job}: startup failed ({failure['error_type']})")
         if status == "failed":
             problems.append(f"{job}: latest recorded run failed")
-        if weekend and now >= due + GRACE and (not trigger or trigger < due):
+        if now >= due + GRACE and (not trigger or trigger < due) and (not started or started < due):
             problems.append(f"{job}: missed scheduled start")
         elif trigger and trigger >= due and now >= trigger + GRACE and (not started or started < due):
             problems.append(f"{job}: trigger without a run record")
@@ -140,12 +136,14 @@ def check_markets(con, now, cron, units, problems):
 def report(now, jobs, units, con):
     problems = []
     cron = check_cron(jobs, now, problems)
-    for name in (*SERVICES, TIMER):
+    for legacy in ("groundhog-daily-stocks", "groundhog-garmin-sync"):
+        if jobs.get(legacy, {}).get("enabled"):
+            problems.append(f"{legacy}: duplicate ingestion trigger")
+    for name in SERVICES:
         if units[name].get("ActiveState") != "active":
             problems.append(f"{name}: inactive or failed")
-    crypto = units[CRYPTO]
-    if crypto.get("ActiveState") == "failed" or crypto.get("Result") not in ("success", None):
-        problems.append(f"{CRYPTO}: failed (exit {crypto.get('ExecMainStatus', '?')})")
+    if units[TIMER].get("ActiveState") == "active":
+        problems.append("Legacy crypto timer active alongside daily ingestion")
     processes = {name: state.get("ActiveState") for name, state in units.items()}
     queues = {
         "pending_outbox": con.execute("SELECT count(*) FROM outbox WHERE status = 'pending'").fetchone()[0],

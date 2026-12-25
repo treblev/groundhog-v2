@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
+from pathlib import Path
+from config.database import connect
 from datetime import date, datetime, timedelta
 
 import duckdb
@@ -212,15 +215,20 @@ def _required_model_response(prompt: str, role: str) -> str:
     return content
 
 
-def generate_weekly_review(con: duckdb.DuckDBPyConnection, week_end: date) -> str:
+def generate_weekly_review(con: duckdb.DuckDBPyConnection | Path, week_end: date) -> str:
     """Generate and idempotently store one Saturday-ended local weekly review."""
     week_start, week_end = _week_bounds(week_end)
-    facts = {
-        "readiness": readiness_facts(con, week_start, week_end),
-        "market": market_summary(con, week_end.isoformat()),
-        "spending": spending_facts(con, week_start, week_end),
-        "operations": operations_facts(con, week_start, week_end),
-    }
+    # Scheduled reviews own short connections. Existing callers may own theirs.
+    def connection():
+        return connect(con) if isinstance(con, Path) else nullcontext(con)
+
+    with connection() as source:
+        facts = {
+            "readiness": readiness_facts(source, week_start, week_end),
+            "market": market_summary(source, week_end.isoformat()),
+            "spending": spending_facts(source, week_start, week_end),
+            "operations": operations_facts(source, week_start, week_end),
+        }
     trace = current_trace()
     owns_trace = trace is None
     if trace is None:
@@ -240,13 +248,22 @@ def generate_weekly_review(con: duckdb.DuckDBPyConnection, week_end: date) -> st
                 _coordinator_prompt(week_start, week_end, facts, reviews),
                 "coordinator",
             )
-            artifact_id = _store_artifact(
-                con,
-                WEEKLY_REVIEW_ARTIFACT_TYPE,
-                week_start,
-                week_end,
-                content,
-            )
+            with connection() as target:
+                artifact_id = _store_artifact(
+                    target,
+                    WEEKLY_REVIEW_ARTIFACT_TYPE,
+                    week_start,
+                    week_end,
+                    content,
+                    embed=not isinstance(con, Path),
+                )
+            if isinstance(con, Path):
+                from agent.artifact_embeddings import sync_artifact_embeddings
+                try:
+                    sync_artifact_embeddings(con, artifact_id=artifact_id)
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).warning("Weekly review stored; embedding pending")
     except Exception as error:
         if owns_trace:
             trace.end("failed", str(error))
