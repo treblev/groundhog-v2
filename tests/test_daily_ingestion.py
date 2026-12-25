@@ -26,3 +26,12 @@ class DailyTests(unittest.TestCase):
     @patch.object(jobs, "step", return_value=True)
     def test_missing_bitcoin_fails_job(self, step, fresh):
         self.assertEqual(jobs.run(date(2026,12,26), []), 1)
+
+    @patch("ingestion.stocks.run")
+    @patch.object(jobs, "bitcoin_current", side_effect=[False, True])
+    @patch.object(jobs, "step", side_effect=[False, True])
+    def test_weekday_recovery_fetches_only_bitcoin_and_retains_market_failure(self, step, fresh, fetch):
+        self.assertEqual(jobs.run(date(2026, 12, 25), []), 1)
+        self.assertEqual(step.call_args_list[1].args[0], "fitness.sync")
+        fetch.assert_called_once_with(tickers={"BTC-USD"})
+        self.assertEqual(fresh.call_count, 2)

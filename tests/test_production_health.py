@@ -80,6 +80,12 @@ class ProductionHealthTests(unittest.TestCase):
             con.execute("DELETE FROM agent_runs WHERE job_name = 'daily_stocks'")
         self.assertEqual(self.problems(), ["daily_stocks: trigger without a run record"])
 
+    def test_last_legacy_weekend_launch_is_preserved(self):
+        self.units[health.TIMER]["LastTriggerUSec"] = "Sun 2026-12-20 17:00:21 MST"
+        with connect(self.path) as con:
+            con.execute("DELETE FROM agent_runs WHERE job_name = 'weekend_crypto_prices'")
+        self.assertEqual(self.problems(), ["weekend_crypto_prices: trigger without a run record"])
+
     def test_startup_failure_survives_database_error_and_is_superseded(self):
         with patch.object(groundhog_service, "DB_PATH", self.path), patch.object(
             groundhog_service, "init_db", side_effect=TimeoutError("private detail")

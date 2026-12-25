@@ -98,6 +98,15 @@ def check_markets(con, now, cron, units, problems):
         trigger = cron["groundhog-daily-ingestion"]["last"]
         if trigger and trigger.date() != due.date():
             trigger = None
+        # Keep the final timer launch visible until the new weekend slot runs.
+        previous = units[TIMER].get("LastTriggerUSec")
+        if weekend and not trigger and previous and previous != "n/a":
+            try:
+                legacy = datetime.strptime(previous.rsplit(" ", 1)[0], "%a %Y-%m-%d %H:%M:%S")
+                if legacy.date() == due.date():
+                    trigger = legacy
+            except ValueError:
+                pass
         result[job] = {"due": due, "trigger": trigger, "started": started,
                        "finished": finished, "status": status}
         failure = startup_failure(job, due, started)

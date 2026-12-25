@@ -47,29 +47,14 @@ def create_app(*, stdio=False):
 
     apps.add_html_resource(operations, (BUILD / "operations.html").read_text(), title="Groundhog Operations")
 
-    if stdio:
-        # Launch actions return no data to the model. Only the sandbox can
-        # request local results from the app-visible tools below.
-        @apps.tool(resource_uri=operations, title="Groundhog Operations",
-                   annotations=READ_ONLY, meta=entrypoints)
-        def open_operations() -> CallToolResult:
-            """Open the local read-only job and queue view."""
-            return result("Opening Operations", {"launch": True})
-
-        @apps.tool(resource_uri=RESOURCE, title="Groundhog chart",
-                   annotations=READ_ONLY, meta=entrypoints)
-        def open_chart() -> CallToolResult:
-            """Open the read-only market chart."""
-            return result("Opening chart", {"launch": True})
-
     @apps.tool(resource_uri=operations, title="Groundhog Operations", visibility=["app"],
-               annotations=READ_ONLY)
+               annotations=READ_ONLY, meta=entrypoints)
     def show_operations() -> CallToolResult:
         """View local workload results, expected schedules, queues and data freshness."""
         return result("Groundhog operations", snapshot())
 
     @apps.tool(resource_uri=RESOURCE, annotations=READ_ONLY, title="Groundhog chart",
-               visibility=["app"] if stdio else None)
+               visibility=["app"] if stdio else None, meta=entrypoints)
     def show_chart(ticker: str = INITIAL_WATCHLIST[0], timeframe: Timeframe = "daily", period: Period = "1y") -> CallToolResult:
         """Show stored candles, moving averages and recorded Supertrend alerts."""
         try:
@@ -82,7 +67,7 @@ def create_app(*, stdio=False):
             return result(f"No stored prices for {data['ticker']}.", data)
         return result(f"{data['ticker']} · {len(data['bars'])} {timeframe} bars. Latest stored price {data['latest']}.", data)
 
-    server = MCPServer("Groundhog TradingView", extensions=[apps])
+    server = MCPServer("Groundhog" if stdio else "Groundhog TradingView", extensions=[apps])
 
     @server.tool(annotations=READ_ONLY, meta={"ui": {"visibility": ["app"]}})
     def list_chart_alerts(before: str | None = None, ticker: str | None = None,

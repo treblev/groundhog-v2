@@ -1,7 +1,14 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 const app = new App({name:"Groundhog Operations", version:"1"}, {});
 const refresh = document.querySelector("#refresh"), stamp = document.querySelector("#time");
-const names = ["Stocks and Bitcoin","Weekend Bitcoin","Garmin","Weekly fitness","Monthly fitness","Journal review","Calendar reminders","Media processing","Search indexing","Telegram delivery"];
+const names = {
+  "markets.daily":"Stocks and Bitcoin", "markets.weekend":"Weekend Bitcoin",
+  "fitness.sync":"Garmin", "fitness.progress.weekly":"Weekly fitness",
+  "fitness.progress.monthly":"Monthly fitness", "journal.review":"Journal review",
+  "calendar.reminders":"Calendar reminders", "media.process":"Media processing",
+  "search.index":"Search indexing", "notifications.deliver":"Telegram delivery"
+};
+const triggers = {"media.process":"On upload","search.index":"After progress or manual","notifications.deliver":"Every 30 seconds"};
 function put(parent,tag,text,cls=""){
   const e=document.createElement(tag); e.textContent=text??""; e.className=cls; parent.append(e); return e;
 }
@@ -26,14 +33,14 @@ function render(response){
     }
   }
   put(main,"h2","Workloads · select for run history");
-  data.jobs.forEach((job,i)=>{
+  data.jobs.forEach(job=>{
     const d=put(main,"details"); d.id=job.name; d.open=expanded.has(d.id);
     const summary=put(d,"summary"), line=put(summary,"span","","line");
-    const name=put(line,"strong",names[i]??job.name);
+    const name=put(line,"strong",names[job.name]??job.name);
     name.title=job.trigger;
     const state=job.state;
     put(line,"b",state==="untracked"?"No recorded run":state,state==="succeeded"?"": ["running","untracked"].includes(state)?"neutral":"warn");
-    put(summary,"small","Last success "+date(job.success)+"   ·   "+(job.next?"Next planned "+date(job.next):["On upload","After progress or manual","Every 30 seconds"][i-7]));
+    put(summary,"small","Last success "+date(job.success)+"   ·   "+(job.next?"Next planned "+date(job.next):triggers[job.name]??job.trigger));
     put(d,"p",job.trigger);
     if(!job.history.length){put(d,"p","No attempt recorded since tracking began.");return;}
     const table=put(put(d,"div","","scroll"),"table"), head=put(table,"tr");
@@ -45,7 +52,7 @@ function render(response){
     }
   });
 }
-app.ontoolresult=r=>r.structuredContent?.launch ? refresh.onclick() : render(r);
+app.ontoolresult=render;
 refresh.onclick=async()=>{
   refresh.disabled=true;
   try {render(await app.callServerTool({name:"show_operations",arguments:{}}));}

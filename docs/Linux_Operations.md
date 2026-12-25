@@ -448,7 +448,18 @@ for enabled state. The view reads aggregate queue ages and the latest dates
 for equities, Bitcoin and signals. It does not infer missing personal activity
 from an empty sync. Stock coverage is assessed by latest date across symbols.
 The browser chart retains its edit controls. The OpenClaw adapter exposes
-only app-visible read tools over stdio.
+only app-visible read tools over stdio. In a local Ollama conversation,
+open Apps and choose Groundhog Operations or Groundhog chart. The adapter
+runs as `python -m chart_app.readonly` from the shared checkout. It needs
+the OpenClaw Apps sandbox and permissions for only the four view tools.
+Use the portal if a session runtime lacks Apps support. Build the web
+assets before starting either host. Restart the gateway after replacing
+a running stdio adapter. Never expose the browser write API to the agent.
+
+Confirmed Telegram deliveries have a local receipt keyed by outbox ID.
+Retrying an unacknowledged item reuses that receipt. If Telegram accepted
+the request but the sender died before saving the receipt, delivery is
+ambiguous. Check delivery before replaying such an item.
 
 ## Weekly Supertrend Repair
 
