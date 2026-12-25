@@ -1,0 +1,17 @@
+[Unit]
+Description=Groundhog AWS DuckDB Quack server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/groundhog/quack.env
+ExecStart=/opt/groundhog-venv/bin/python /usr/local/bin/groundhog-quack-server.py
+Restart=on-failure
+RestartSec=5
+User=groundhog
+Group=groundhog
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
