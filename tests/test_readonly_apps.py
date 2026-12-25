@@ -28,8 +28,11 @@ class ReadOnlyApps(unittest.IsolatedAsyncioTestCase):
                 "io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}) as client:
                 await client.initialize()
                 tools = {t.name:t for t in (await client.list_tools()).tools}
-                self.assertEqual(set(tools), {"show_chart","show_operations","list_chart_symbols","list_chart_alerts"})
+                self.assertEqual(set(tools), {"open_chart","open_operations","show_chart","show_operations","list_chart_symbols","list_chart_alerts"})
                 for name in ("show_chart","show_operations"):
+                    launcher = name.replace("show_", "open_")
+                    self.assertEqual((await client.call_tool(launcher, {})).structured_content, {"launch": True})
+                    self.assertIn("openai/ui", tools[launcher].meta)
                     meta = tools[name].meta
                     self.assertEqual(meta["ui"]["visibility"], ["app"])
                     resource = await client.read_resource(meta["ui"]["resourceUri"])

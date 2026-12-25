@@ -45,7 +45,7 @@ function render(response){
     }
   });
 }
-app.ontoolresult=render;
+app.ontoolresult=r=>r.structuredContent?.launch ? refresh.onclick() : render(r);
 refresh.onclick=async()=>{
   refresh.disabled=true;
   try {render(await app.callServerTool({name:"show_operations",arguments:{}}));}

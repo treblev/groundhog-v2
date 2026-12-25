@@ -247,7 +247,11 @@ app.ontoolinput = (p) => {
   if (p.arguments?.ticker) el("ticker").value = p.arguments.ticker;
 };
 app.ontoolresult = result => {
-  if (!requestNumber) display(result);
+  if (result.structuredContent?.launch) {
+    app.callServerTool({name:"show_chart", arguments:{}})
+      .then(r => { if (!requestNumber) display(r); })
+      .catch(err => { el("list-status").textContent = err.message; });
+  } else if (!requestNumber) display(result);
 };
 function highlightSelection() {
   for (const button of el("watchlist").querySelectorAll("[data-symbol]"))
