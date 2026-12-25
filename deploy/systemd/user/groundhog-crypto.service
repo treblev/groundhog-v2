@@ -5,5 +5,7 @@ Description=Groundhog weekend BTC-USD price ingestion
 Type=oneshot
 WorkingDirectory=/home/openclaw/apps/groundhog
 Environment=TZ=America/Phoenix
+# The Sunday review can hold the database through multiple Ollama calls.
+Environment=GROUNDHOG_DB_LOCK_TIMEOUT_SECONDS=600
 Environment=GROUNDHOG_DB_PATH=/home/openclaw/data/groundhog/groundhog.duckdb
 ExecStart=/home/openclaw/apps/groundhog/venv/bin/python /home/openclaw/apps/groundhog/groundhog_service.py run weekend-crypto-prices

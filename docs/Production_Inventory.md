@@ -48,7 +48,9 @@ Disabled entries include the legacy stocks and media timers, `heartbeat-main` an
 
 ## December 20 crypto incident
 
-The timer fired at 17:00:21. The process exited with status 1 at 17:02:22. The latest crypto run record was from December 19. The retained user journal starts December 22. The cause remains unknown. The elapsed time is consistent with the default database lock timeout, but there is no surviving traceback to prove it.
+The timer fired at 17:00:21. The process exited with status 1 at 17:02:22. The latest crypto run record was from December 19. The retained user journal starts December 22. The weekly review trace spans 17:00:01 through 17:02:53. The review held the shared database lock while waiting for local inference. That left about 153 seconds of contention when the crypto process started. A two-minute database timeout explains the failure timing and missing run record. The original traceback has expired.
+
+The crypto service now waits up to 600 seconds for each lock acquisition. Verify the next Sunday trigger against a new successful `weekend_crypto_prices` record and a BTC row for that date. A weekday backfill can repair the price history while leaving the failed weekend attempt visible.
 
 The market runner now saves the timestamp and exception class alongside the configured database if schema initialization, connection or run creation fails. It keeps one record per job and re-raises the original error. The report ignores older failures after a newer run starts. Errors before Python reaches the runner still depend on systemd evidence.
 

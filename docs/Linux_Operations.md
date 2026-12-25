@@ -115,8 +115,12 @@ venv/bin/python tests/smoke_test.py
 ## Stock Jobs
 
 Equities run at 5 PM Phoenix time on weekdays. A separate `groundhog-crypto`
-timer runs at the same time on Saturday and Sunday and fetches only `BTC-USD`;
-it does not rerun equities, signals, or alerts. Install it as `openclaw`:
+timer runs at the same time on Saturday and Sunday and fetches only `BTC-USD`.
+The crypto service waits up to 600 seconds per database lock acquisition, matching
+Garmin. Sunday's weekly review holds the shared lock across its local model calls.
+A timeout during schema initialization can precede the first `agent_runs` insert.
+
+Install the units as `openclaw`
 
 ```bash
 cp deploy/systemd/user/groundhog-crypto.service ~/.config/systemd/user/
