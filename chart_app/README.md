@@ -22,7 +22,7 @@ The default access policy allows loopback clients. The production user unit sets
 
 ## Production
 
-Check out `groundhog-v2` at `/home/openclaw/apps/groundhog-v2` as `openclaw` and run the environment and build steps above. The unit reads the shared production Groundhog database. Install and restart the chart unit from the v2 checkout:
+Build the chart in the shared production checkout at `/home/openclaw/apps/groundhog` as `openclaw`. Preserve local changes to `config/watchlist.txt` and the chart sidebar database next to DuckDB. Run the following commands from the checkout root after building the assets.
 
 ```sh
 install -m 0644 deploy/systemd/user/groundhog-chart.service ~/.config/systemd/user/

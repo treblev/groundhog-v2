@@ -14,7 +14,7 @@ The report shows the checked-out revision and whether tracked edits exist. A run
 
 ## Production ownership
 
-Both checkouts were at `86ab860`. The core checkout at `~/apps/groundhog` has three local watchlist additions. The chart checkout at `~/apps/groundhog-v2` has untracked macOS metadata. The tracked chart source matched in both, and an in-memory rebuild matched all three served files byte for byte.
+The chart, media worker, and crypto service now use `~/apps/groundhog` at `86ab860`. The chart uses the same watchlist configuration as ingestion and retains its separate sidebar preferences. The switch and rollback passed on loopback using a database backup. Live chart checks covered the assets, both watchlists, price bars, and alert history. Keep `~/apps/groundhog-v2` available for rollback and its linked fitness worktree.
 
 | Owner | Trigger | Expected output |
 | --- | --- | --- |
