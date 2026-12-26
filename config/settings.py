@@ -9,6 +9,12 @@ load_dotenv(BASE_DIR / ".env")
 
 DB_PATH = Path(os.environ["GROUNDHOG_DB_PATH"])
 DB_LOCK_TIMEOUT_SECONDS = float(os.environ.get("GROUNDHOG_DB_LOCK_TIMEOUT_SECONDS", "120"))
+DB_BACKEND = os.environ.get("GROUNDHOG_DB_BACKEND", "local").strip().lower()
+DB_QUACK_URI = os.environ.get("GROUNDHOG_DB_QUACK_URI", "").strip()
+DB_QUACK_TOKEN = os.environ.get("GROUNDHOG_DB_QUACK_TOKEN", "")
+DB_QUACK_DISABLE_SSL = os.environ.get("GROUNDHOG_DB_QUACK_DISABLE_SSL", "false").strip().lower() in {
+    "1", "true", "yes", "on"
+}
 
 
 def database_lock_path(db_path: Path | str) -> Path:

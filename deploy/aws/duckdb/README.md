@@ -32,26 +32,58 @@ GROUNDHOG_QUACK_TOKEN=<secret>
 It is owned by `root:groundhog` with mode `0640`; the service runs as the
 unprivileged `groundhog` user.
 
-## Verification
+## System76 connector
 
-From System76, use DuckDB 1.5.3 with the token kept out of shell history:
+Keep the server on DuckDB 1.5.3. The isolated System76 client uses DuckDB
+1.5.4 with the signed Quack build `e48975a`. The standard 1.5.4 extension
+fails to load the foreign keys in the migrated snapshot. Load this client
+once as the service user in the new release environment:
 
-```sql
-ATTACH 'quack:<aws-host>:9494' AS remote (
-  TOKEN '<token>',
-  DISABLE_SSL true
-);
-SELECT count(*) FROM remote.stock_watchlist;
+```bash
+python - <<'PYTHON'
+import duckdb
+assert duckdb.__version__ == '1.5.4'
+with duckdb.connect() as con:
+    con.execute("INSTALL httpfs")
+    con.execute("FORCE INSTALL quack FROM 'https://nightly-extensions.duckdb.org'")
+    con.execute("LOAD quack")
+    version = con.execute("SELECT extension_version FROM duckdb_extensions() WHERE extension_name='quack'").fetchone()[0]
+    if version != "e48975a":
+        raise SystemExit("Unverified Quack build. Recheck compatibility before deployment.")
+PYTHON
 ```
 
-The migration acceptance check also creates and drops a temporary
-`migration_probe` table. The verified snapshot returned `stock_watchlist=80233`
-and `agent_runs=141`, and the temporary remote write succeeded.
+The extension repository can change. The tested Linux amd64 Quack binary
+has SHA-256 `64e7c5f1d9e9d92b8b31fc53ec59a7340324299b94784a249fe2fcd12abcb8bf`.
+The client reserves a local alias before attaching so defaults can bind,
+then uses `quack_query_by_name` for each operation in one remote session.
+Read-only connections use a read-only transaction on the server.
 
-## Security boundary
+## Verification and cutover
 
-Quack exposes the full SQL surface of the attached DuckDB session. The current
-pilot therefore has both a token and a source-IP security-group rule. It uses
-plain HTTP inside that restricted path. Before opening the service beyond the
-System76 source address, put it behind a TLS-terminating reverse proxy and
-rotate the token.
+Keep the existing absolute `GROUNDHOG_DB_PATH` for routing and SQLite
+sidecars. Only that path selects the remote backend. Other paths and
+in-memory databases stay local. Run a separate process with these private
+settings, supplied outside the checkout:
+
+```text
+GROUNDHOG_DB_BACKEND=quack
+GROUNDHOG_DB_QUACK_URI=quack:<verified-host>:9494
+GROUNDHOG_DB_QUACK_TOKEN=<private value>
+GROUNDHOG_DB_QUACK_DISABLE_SSL=false
+```
+
+The original AWS listener serves HTTP. Secure the path before sending a
+credential. Use a trusted TLS endpoint (set `SSL_CERT_FILE` to a CA bundle
+for a private certificate), or an authenticated encrypted tunnel with a
+loopback URI and `GROUNDHOG_DB_QUACK_DISABLE_SSL=true`. The direct public
+HTTP endpoint is rejected. Keep the source IP restriction.
+
+Run `python scripts/verify_quack.py` on System76. The application connector
+reads the watchlist, writes a synthetic row twice in a unique table, checks
+commit and rollback from a second session, and verifies cleanup. A successful
+probe covers connectivity. Before promoting jobs, pause local writes, refresh
+the AWS copy and compare all table counts and fingerprints. Switch writers
+together to avoid divergence. Before any remote production write, restore
+local routing with `GROUNDHOG_DB_BACKEND=local`. After remote writes,
+reconcile changes back to the local file before resuming local writers.

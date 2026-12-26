@@ -1,4 +1,4 @@
-"""Serialize file-backed DuckDB connections across processes and threads.
+"""Open an explicit Quack session or serialize local DuckDB file access.
 
 Every participating reader and writer holds the same exclusive advisory lock
 until its connection closes. Never delete the sidecar lock file: replacing its
@@ -12,7 +12,16 @@ from pathlib import Path
 
 import duckdb
 
-from config.settings import DB_LOCK_TIMEOUT_SECONDS, database_lock_path
+from config.settings import (
+    DB_BACKEND,
+    DB_LOCK_TIMEOUT_SECONDS,
+    DB_PATH,
+    DB_QUACK_DISABLE_SSL,
+    DB_QUACK_TOKEN,
+    DB_QUACK_URI,
+    database_lock_path,
+)
+
 from scheduler.history import add_lock_wait
 
 _owners_guard = threading.Lock()
@@ -70,12 +79,21 @@ def connect(db_path: Path | str, *, read_only: bool = False,
     Memory databases need no file lock. Nested connections in one thread are
     rejected immediately instead of waiting for a lock the caller itself owns.
     """
+    if DB_BACKEND not in {"local", "quack"}:
+        raise RuntimeError("GROUNDHOG_DB_BACKEND must be either 'local' or 'quack'.")
     if str(db_path) == ":memory:":
         return duckdb.connect(":memory:", read_only=read_only)
     timeout = DB_LOCK_TIMEOUT_SECONDS if timeout is None else timeout
     if not math.isfinite(timeout) or timeout < 0:
         raise ValueError("Database lock timeout must be finite and non-negative.")
     path = Path(db_path).resolve()
+    if DB_BACKEND == "quack" and path == DB_PATH.resolve():
+        from config.quack import QuackConnection
+
+        return QuackConnection(
+            DB_QUACK_URI, DB_QUACK_TOKEN, disable_ssl=DB_QUACK_DISABLE_SSL,
+            read_only=read_only, timeout=timeout,
+        )
     owner = (str(path), threading.get_ident())
     with _owners_guard:
         if owner in _owners:
