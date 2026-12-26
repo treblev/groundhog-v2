@@ -1,14 +1,14 @@
 # Groundhog weekly workout planner handoff
 
-**December 26, 2026 — merge candidate.** The planner branch is reconciled with `main` at `bfd93ec`. This reconciliation has not been merged or deployed. The earlier planner and its 05:30 morning-brief configuration remain the deployment baseline.
+**December 26, 2026 — deployed.** [PR #61](https://github.com/treblev/groundhog-v2/pull/61) merged the reconciled planner into `main`. Code release `56f5bcc` is deployed on System76. The production checkout is clean; the chart and media services are active.
 
 The first live generation remains scheduled for **Sunday, December 27 at 19:00 America/Phoenix**, for December 28–January 3. First generation, combined morning-brief delivery and recurring job activation still need live verification.
 
-Read [the planner spec](Weekly_Workout_Planner.md) and [project instructions](../AGENTS.md). Production runs as `openclaw@192.168.1.38` in `/home/openclaw/apps/groundhog`. Use production for live status, but do not deploy this candidate without approval.
+Read [the planner spec](Weekly_Workout_Planner.md) and [project instructions](../AGENTS.md). Production runs as `openclaw@192.168.1.38` in `/home/openclaw/apps/groundhog`. Use production for live status. The shared checkout tracks `groundhog-v2/main`; its `origin` remote points to the legacy repository.
 
 ## Branch and integration
 
-`codex/weekly-workout-planner` now builds on current `main` and carries the required benchmark support. Main’s activity reports, scheduler registry, Operations page, read-only app permissions and portal access controls remain intact. The planner adds its saved-week page and today-only reader.
+The merged planner carries the required benchmark support. Main’s activity reports, scheduler registry, Operations page, read-only app permissions and portal access controls remain intact. The planner adds its saved-week page and today-only reader.
 
 The reader checks saved appointments before applying weekday defaults. A benchmark on Tuesday takes priority over the wall-squat reminder; a benchmark on a regular rest day keeps its fixed date and exact protocol. Ordinary Wednesday/Sunday mornings still have no workout text.
 
@@ -35,14 +35,18 @@ The brief prompt is versioned at `deploy/openclaw/prompts/morning-brief.txt`. It
 2. Confirm Sunday saves the week without a `weekly_workout_plan_ready` outbox message. The portal at `/groundhog/tradingview/weekly-workout` shows next week on Sunday and the current week otherwise. Check Monday’s single 05:30 brief: only Monday’s workout, unchanged, above the market update. Confirm there is no 05:25 message. Issue #46 stays open until live delivery is verified.
 3. If generation fails, inspect the error and the `weekly_workout_plan_failed` notice. The recurring job will stay disabled. After fixing the cause, rerun the first command once if needed and enable the recurring job after a successful save. If the plan already exists, check delivery and activation directly. Avoid `--replace` unless explicitly requested.
 
-## Candidate verification
+## Release verification
 
-- Chart assets build, including the Operations app. The schema script passed twice on a fresh synthetic database.
+- The exact merged release was staged and built on System76 before switching services. A checkpointed production database backup and copies of the earlier uncommitted planner files were retained locally. Private configuration and the watchlist were unchanged.
+- Chart assets build, including the Operations app. The schema script passed twice against both a fresh synthetic database and production.
 - All 51 targeted planner, benchmark, retrieval, activity-report, Operations, read-only app and MCP tracing tests pass.
-- The full offline suite passes: 435 tests, with two opt-in live Ollama checks skipped. Tests used DuckDB 1.5.3 and the declared OpenTelemetry SDK 1.45.2 in an isolated temporary environment.
+- The full offline suite passed locally and in production staging: 435 tests, with two opt-in live Ollama checks skipped. Tests used DuckDB 1.5.3 and OpenTelemetry SDK 1.45.2.
+- All 26 production smoke checks passed. The weekly workout, chart and Operations HTTP routes returned 200.
 - The earlier tracing failures came from a test environment missing the declared `opentelemetry-sdk` dependency. The SDK was installed only in a temporary isolated test environment; shared environments and tracing code were not changed.
 - The 05:30 brief prompt is unchanged. No weekly Telegram send or separate 05:25 job is reintroduced.
-- No production commands, model calls or Telegram sends were run during reconciliation. The first live combined brief remains unverified.
+- Live automation checks confirmed the brief is enabled at 05:30 Phoenix and its prompt matches the tracked file. Both Sunday generation commands have delivery disabled; the separate 05:25 job remains disabled.
+- The current-day production reader matched its CLI output, contained no weekly header and created no notification events. No legacy weekly/morning notifications were pending. The latest scheduled brief reported successful delivery; it was not replayed.
+- No weekly plan was saved yet. The first full generated-workout delivery still needs verification after Sunday generation and Monday’s brief. No unscheduled Telegram test message was sent.
 
 ## Gaps and decisions
 
