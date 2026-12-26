@@ -5,11 +5,17 @@ Current Linux deployment assumptions:
 - Host: `192.168.1.38`
 - Service user: `openclaw`
 - Repo: `/home/openclaw/apps/groundhog`
-- Deployment branch: `main` (tracks `origin/main`)
+- Deployment branch: `main` (the shared checkout tracks `groundhog-v2/main`; `origin` is the legacy repository)
 - DuckDB: `/home/openclaw/data/groundhog/groundhog.duckdb`
 - OpenClaw gateway: user systemd service on `127.0.0.1:18789`
 - Ollama: `http://Vijays-MacBook-Pro.local:11434`
-- Privacy: local Ollama only; no OpenAI or Anthropic fallback
+- Privacy: local Ollama for personal analysis; the weekly planner has only the limited workout-text exception in `AGENTS.md`
+
+## Weekly planner and morning brief
+
+Code release `56f5bcc` (PR #61) is deployed. Sunday at 19:00 Phoenix saves the coming week without sending it to Telegram. The existing morning brief runs at **05:30 Phoenix**, reads only today’s saved workout and includes it above the market update. The separate 05:25 job is disabled. Preserve those delivery settings when updating code or automations.
+
+The staged release passed 435 offline tests (two live checks skipped), and all 26 production smoke checks passed. Database backup, prior source edits and private verification logs remain on the production host. See [the planner handoff](Weekly_Workout_Handoff.md) for the active jobs and first-generation verification still due.
 
 ## Scheduled fitness workflow
 

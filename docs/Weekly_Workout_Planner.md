@@ -1,6 +1,6 @@
 # Weekly workout planner
 
-> **Status: reconciled merge candidate on `main` (`bfd93ec`).** This candidate has not been merged or deployed. The earlier planner and 05:30 brief configuration are deployed. The first generation is scheduled for Sunday, December 27, 2026 at 19:00 Phoenix for the week of December 28; recurring generation starts after a successful save.
+> **Status: merged and deployed.** [PR #61](https://github.com/treblev/groundhog-v2/pull/61) is merged into `main`; code release `56f5bcc` is deployed. The 05:30 brief, disabled 05:25 job and disabled whole-week delivery were verified live. The first generation is scheduled for Sunday, December 27, 2026 at 19:00 Phoenix for the week of December 28; recurring generation starts after a successful save.
 
 ## Goal
 
@@ -135,7 +135,7 @@ The whole morning brief moves from 07:00 to **05:30 Phoenix**, with the day's wo
 1. Fix the source filter in `agent/weekly_workouts.py`, with a test for each row of the [source filter](#source-filter) table. **Done.**
 2. Add the OpenClaw Luna call, reference set and Python checks. Review four sample weeks before saving any. **Done. Jan 4 preview passed; Jan 11 failed a timing check and the prompt was tightened. The user stopped further previews.**
 3. Add the model name and explicit replace behavior to storage. **Done.**
-4. Deploy the build to System76. **Earlier planner deployed; portal returned HTTP 200. The reconciled candidate is not deployed.**
+4. Deploy the build to System76. **Done. Reconciled release deployed from `main`; portal returned HTTP 200.**
 5. Add the Sunday job and failure alert (#46). **Scheduled for December 27. The first recurring run is January 3 after a successful save.**
 6. Move the brief to 05:30 and add the workout (#46). **Done; today’s workout is included in the 05:30 brief. The separate 05:25 job is disabled.**
 

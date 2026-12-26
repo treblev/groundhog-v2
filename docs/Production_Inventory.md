@@ -8,7 +8,7 @@ Six enabled OpenClaw triggers. Daily ingestion replaces the first separate stock
 
 The planner delivery contract is a single morning brief at **05:30 America/Phoenix**, with only that day's saved workout above the market update. Sunday at 19:00 generates and saves the whole week without sending it to Telegram. The separate 05:25 workout job is disabled. Activity reporting keeps its existing schedule.
 
-The current planner merge candidate preserves these settings and has not been deployed. See [planner handoff](Weekly_Workout_Handoff.md) for the deployment baseline and [the brief prompt](../deploy/openclaw/prompts/morning-brief.txt). The 07:00 brief in the historical inventory below predates this delivery change.
+The reconciled planner is merged and deployed as code release `56f5bcc` from PR #61. The delivery settings and current-day reader were verified on production; no unscheduled message was sent. See [planner handoff](Weekly_Workout_Handoff.md) for the deployment baseline and [the brief prompt](../deploy/openclaw/prompts/morning-brief.txt). The 07:00 brief in the historical inventory below predates this delivery change.
 
 ## Historical baseline
 
