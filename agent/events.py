@@ -16,6 +16,9 @@ EVENT_TYPES = {
     "health_metric_changed",
     "upload_imported",
     "weekly_review_generated",
+    "weekly_workout_plan_ready",
+    "weekly_workout_plan_failed",
+    "weekly_workout_morning",
 }
 
 

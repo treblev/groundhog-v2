@@ -14,12 +14,13 @@ from mcp.server.apps import Apps
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import FileResponse, PlainTextResponse
+from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse
 
 from chart_app.data import INITIAL_WATCHLIST, Period, Timeframe, load_chart
 from chart_app.price_rules import create_rule, eligible_symbols, manage_rules
 from chart_app.stock_alerts import list_stock_alerts
 from chart_app.watchlist import watchlist
+from chart_app.weekly_workout import render_portal_page
 from config.database import DatabaseLockTimeout
 from config.settings import load_watchlist
 
@@ -134,6 +135,10 @@ def create_app(*, stdio=False):
     @server.custom_route(ROOT + "/chart/{ticker}", methods=["GET"])
     async def page(request):
         return FileResponse(BUILD / "host.html")
+
+    @server.custom_route(ROOT + "/weekly-workout", methods=["GET"])
+    async def weekly_workout_page(request):
+        return HTMLResponse(render_portal_page())
 
     @server.custom_route(ROOT + "/host.js", methods=["GET"])
     async def script(request):

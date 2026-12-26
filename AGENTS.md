@@ -63,6 +63,7 @@ No linter configured.
 - All paths, model names, and Ollama URLs live in `config/settings.py` — no hardcoded values anywhere else
 - `data/` is gitignored — never commit personal data or the `.duckdb` file
 - AI is local-only via Ollama — never call OpenAI/Anthropic with personal data
+  - **Only exception — weekly workout planner (approved 2026-12-25):** it may call OpenAI GPT Sol to write the Monday and Friday workouts. Send only past gym workout text (the programmed session), the reference workouts and generic training rules. Never send Garmin, sleep or other health data, workout results or notes, the annual training brief's text, blood-pressure goals, names or account details. Embeddings and all other AI stay local
 - Every script must be idempotent (safe to re-run)
 - `sys.path.insert(0, str(Path(__file__).resolve().parent.parent))` at top of every script below root
 - DuckDB upserts: use `ON CONFLICT DO NOTHING` or `ON CONFLICT DO UPDATE SET` — not `INSERT OR REPLACE` (SQLite-only)

@@ -13,6 +13,85 @@ def init_db(db_path: Path | str | None = None):
         _init_schema(con)
 
 
+def init_benchmark_schema(con):
+    """Add the benchmark tables and read models to a database with activities."""
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS fitness_benchmarks (
+            benchmark_id VARCHAR PRIMARY KEY,
+            name VARCHAR NOT NULL,
+            protocol VARCHAR NOT NULL,
+            objective VARCHAR NOT NULL,
+            first_date DATE NOT NULL
+        )
+    """)
+    # Preserve the timed score even if the source activity is later reprocessed.
+    # A reference constraint on activities would prevent Garmin upserts in DuckDB.
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS fitness_benchmark_results (
+            benchmark_id VARCHAR REFERENCES fitness_benchmarks(benchmark_id),
+            performed_on DATE NOT NULL,
+            activity_id VARCHAR UNIQUE,
+            elapsed_seconds DOUBLE NOT NULL CHECK (isfinite(elapsed_seconds) AND elapsed_seconds > 0),
+            recovery_drop_bpm INTEGER,
+            notes VARCHAR,
+            PRIMARY KEY (benchmark_id, performed_on)
+        )
+    """)
+    con.execute("""
+        CREATE VIEW IF NOT EXISTS fitness_benchmark_progress AS
+        WITH scores AS (
+            SELECT r.*, first_value(elapsed_seconds) OVER series AS baseline_seconds,
+                   lag(performed_on) OVER series AS previous_date,
+                   lag(elapsed_seconds) OVER series AS previous_seconds
+            FROM fitness_benchmark_results r
+            WINDOW series AS (PARTITION BY benchmark_id ORDER BY performed_on)
+        )
+        SELECT s.*, b.name, b.objective,
+               round(s.previous_seconds - s.elapsed_seconds, 3) AS seconds_saved,
+               round(100 * (1 - s.elapsed_seconds / s.previous_seconds), 2) AS improvement_pct,
+               round(s.baseline_seconds - s.elapsed_seconds, 3) AS seconds_saved_from_baseline,
+               a.avg_hr, a.max_hr, a.aerobic_training_effect, a.anaerobic_training_effect,
+               a.activity_training_load, a.hr_time_in_zone_1, a.hr_time_in_zone_2,
+               a.hr_time_in_zone_3, a.hr_time_in_zone_4, a.hr_time_in_zone_5
+        FROM scores s JOIN fitness_benchmarks b USING (benchmark_id)
+        LEFT JOIN activities a ON a.id = s.activity_id
+    """)
+    # Keep the initial appointment (even on a different weekday). The next
+    # slots are the Mondays of the weeks containing June 30 and December 21.
+    con.execute("""
+        CREATE VIEW IF NOT EXISTS fitness_benchmark_plan AS
+        WITH slots AS (
+            SELECT benchmark_id, first_date AS scheduled_on FROM fitness_benchmarks
+            UNION ALL
+            SELECT b.benchmark_id, date_trunc('week', make_date(y, m, d))::DATE
+            FROM fitness_benchmarks b,
+                 generate_series(year(b.first_date), greatest(year(current_date), year(b.first_date)) + 2) years(y),
+                 (VALUES (6, 30), (12, 21)) anchors(m, d)
+            WHERE date_trunc('week', make_date(y, m, d)) > b.first_date
+        )
+        SELECT s.benchmark_id, s.scheduled_on, date_trunc('week', s.scheduled_on)::DATE AS week_start,
+               'AM' AS time_of_day, b.name, b.protocol, b.objective,
+               p.performed_on AS reference_date, p.elapsed_seconds AS reference_seconds,
+               p.seconds_saved, p.improvement_pct
+        FROM slots s JOIN fitness_benchmarks b USING (benchmark_id)
+        ASOF LEFT JOIN fitness_benchmark_progress p
+          ON p.benchmark_id = s.benchmark_id AND s.scheduled_on > p.performed_on
+    """)
+
+
+def init_weekly_workout_schema(con):
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS weekly_workout_plans (
+            week_start DATE PRIMARY KEY,
+            principles_hash VARCHAR NOT NULL,
+            plan JSON NOT NULL,
+            model_name VARCHAR NOT NULL DEFAULT 'unknown',
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    con.execute("ALTER TABLE weekly_workout_plans ADD COLUMN IF NOT EXISTS model_name VARCHAR DEFAULT 'unknown'")
+
+
 def _init_schema(con):
     
     con.execute("""
@@ -337,6 +416,9 @@ def _init_schema(con):
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
+
+    init_benchmark_schema(con)
+    init_weekly_workout_schema(con)
 
     con.execute("""
         CREATE TABLE IF NOT EXISTS memory (

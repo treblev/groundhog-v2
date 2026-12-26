@@ -200,6 +200,13 @@ def extract_features(
             undefined_relative_date=undefined_relative_date,
         )
 
+    # A fixed benchmark or weekly plan needs the structured calendar and scores.
+    # A single semantic match could replace a scheduled repeat with a similar workout.
+    if re.search(r"\b(?:fitness benchmark|benchmark workout|weekly workout plan|training benchmark)s?\b", lowered) or (
+        "benchmark" in lowered and _WORKOUT_RE.search(question)
+    ):
+        return RequestFeatures(domain="workout", operation="structured", start_date=start_date, end_date=end_date)
+
     if _ACTIVITY_PROGRESS_RE.search(question):
         monthly = bool(re.search(r"\bmonth(?:ly|\s+over\s+month)?\b", question, re.IGNORECASE))
         current = bool(re.search(r"\bthis\s+(?:week|month)\b", question, re.IGNORECASE))

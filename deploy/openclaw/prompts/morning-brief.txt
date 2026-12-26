@@ -1,0 +1,10 @@
+Prepare one morning brief for Telegram at 05:30 America/Phoenix.
+
+First run this read-only command on the Gateway host:
+cd /home/openclaw/apps/groundhog && /home/openclaw/apps/groundhog/venv/bin/python scripts/weekly_workout_morning.py
+
+If stdout is nonempty, place that exact text at the top of your final brief. Preserve every workout line, movement, rep, time, rest and easier swap verbatim. Do not summarize, rewrite or add workouts. The command reads only today's saved workout; it never generates a plan. Empty stdout means a rest day: omit the workout section. If the command fails, say "Today's saved workout could not be read." Do not invent a workout or read the whole week's plan.
+
+Then check how prices of SPX and BTCUSD are doing and include the market update below the workout, separated by a blank line.
+
+Return the combined brief as your final response. The automation delivers that response to Telegram. Do not use a messaging tool or send any separate message.

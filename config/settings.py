@@ -17,6 +17,9 @@ def database_lock_path(db_path: Path | str) -> Path:
 
 
 DROP_FOLDER = BASE_DIR / "data" / "drop"
+TRAINING_PRINCIPLES_FOLDER = Path(
+    os.environ.get("GROUNDHOG_TRAINING_PRINCIPLES_FOLDER", BASE_DIR / "data" / "training")
+)
 SLEEP_DROP_FOLDER = BASE_DIR / "data" / "drop" / "sleep8"
 WORKOUTS_DROP_FOLDER = BASE_DIR / "data" / "drop" / "workouts"
 OPENCLAW_MEDIA_INBOUND_DIR = (

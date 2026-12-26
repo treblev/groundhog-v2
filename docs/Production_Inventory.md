@@ -4,6 +4,12 @@
 
 Six enabled OpenClaw triggers. Daily ingestion replaces the first separate stock and Garmin commands and the weekend timer listed below. The other five schedules retain their times. Four command plugins became one. Media ingress and tracing remain separate. Only the main OpenClaw agent is registered. The chart and worker use the shared checkout. See [current operations](Linux_Operations.md).
 
+## Workout planner delivery
+
+The planner delivery contract is a single morning brief at **05:30 America/Phoenix**, with only that day's saved workout above the market update. Sunday at 19:00 generates and saves the whole week without sending it to Telegram. The separate 05:25 workout job is disabled. Activity reporting keeps its existing schedule.
+
+The current planner merge candidate preserves these settings and has not been deployed. See [planner handoff](Weekly_Workout_Handoff.md) for the deployment baseline and [the brief prompt](../deploy/openclaw/prompts/morning-brief.txt). The 07:00 brief in the historical inventory below predates this delivery change.
+
 ## Historical baseline
 
 System76 snapshot from December 24, 2026. Run [the health report](../scripts/production_health.py) as the Linux user `openclaw` from the release checkout with the production `GROUNDHOG_DB_PATH` set.
