@@ -87,3 +87,7 @@ the AWS copy and compare all table counts and fingerprints. Switch writers
 together to avoid divergence. Before any remote production write, restore
 local routing with `GROUNDHOG_DB_BACKEND=local`. After remote writes,
 reconcile changes back to the local file before resuming local writers.
+
+## Reconciled candidate and cutover gate
+
+The application connector is reconciled with current `main`, including the weekly planner and its 05:30 morning brief. It remains opt-in; production still uses the local database. See [the cutover plan](../../../docs/AWS_Quack_Cutover.md) for the encrypted test, migration gates and rollback after remote writes. Do not use the original public HTTP probe as the application connection test.
