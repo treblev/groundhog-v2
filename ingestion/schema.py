@@ -79,6 +79,19 @@ def init_benchmark_schema(con):
     """)
 
 
+def init_weekly_workout_schema(con):
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS weekly_workout_plans (
+            week_start DATE PRIMARY KEY,
+            principles_hash VARCHAR NOT NULL,
+            plan JSON NOT NULL,
+            model_name VARCHAR NOT NULL DEFAULT 'unknown',
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    con.execute("ALTER TABLE weekly_workout_plans ADD COLUMN IF NOT EXISTS model_name VARCHAR DEFAULT 'unknown'")
+
+
 def _init_schema(con):
     
     con.execute("""
@@ -405,6 +418,7 @@ def _init_schema(con):
     """)
 
     init_benchmark_schema(con)
+    init_weekly_workout_schema(con)
 
     con.execute("""
         CREATE TABLE IF NOT EXISTS memory (

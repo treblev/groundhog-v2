@@ -301,6 +301,9 @@ async def _build_schema(session: ClientSession) -> str:
 
 
 _BENCHMARK_GUIDANCE = (
+    "For a weekly workout plan, read weekly_workout_plans.plan by week_start (Monday). "
+    "It contains the saved annual principles and source-grounded Fitness sessions, plus supplemental routines. "
+    "Show a saved plan as proposed. If no saved plan exists, say it needs generation; do not invent one. "
     "Use run_sql for fitness benchmarks. For a weekly workout plan, check fitness_benchmark_plan "
     "by week_start (Monday) first. Keep each scheduled_on morning and protocol fixed, replacing "
     "only that slot. Use fitness_benchmark_progress for objectives and scored attempts ordered "
