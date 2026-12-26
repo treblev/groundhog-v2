@@ -18,7 +18,9 @@
 - Full isolated System76 suite: **447 tests, two opt-in live-model checks skipped, no failures**. The chart assets build.
 - Real TLS integration tests passed against disposable local servers: trusted certificates work; untrusted certificates and incorrect hostnames fail; failed authentication does not create a local database fallback. Synthetic batched sample upserts preserve timestamps, nulls and last-value conflict handling over TLS.
 - Linux client binary matches the recorded signed-build hash. Local locking tests and Garmin ingestion tests pass with the candidate client.
-- The existing AWS node is `Online` in Systems Manager. The actual encrypted AWS application probe has **not** run; it awaits approval of the temporary session below. Passing local TLS tests does not certify the AWS path.
+- The explicitly approved encrypted AWS application probe passed through temporary SSH and Session Manager forwarding, with both listeners confined to loopback. The probe, including authentication checks, completed in about five seconds. No token was sent over the public HTTP listener.
+- Upsert, commit, rollback and second-session reads passed against the AWS pilot copy. The synthetic probe table was removed. Invalid authentication was rejected; closing the tunnel failed closed without creating a local fallback file.
+- The owned Session Manager session is verified `Terminated`; SSH forwarding and both temporary credential files were removed. Production revision, environment, service PIDs, database client and delivery schedules matched their pre-test values.
 - Production remains on its existing `main` release and local database. No production environment, schedule, worker or service has been changed.
 
 ## Connection test before cutover
@@ -31,13 +33,13 @@ The test uses an isolated candidate checkout and environment. It does not change
 4. Run `scripts/verify_quack.py` using the isolated candidate, `GROUNDHOG_DB_BACKEND=quack`, a loopback URI and `GROUNDHOG_DB_QUACK_DISABLE_SSL=true`. HTTP is confined to loopback; the inter-host hops are encrypted by SSH and Session Manager. The probe reads only a presence check from the snapshot, creates a unique synthetic table, verifies upsert/commit/rollback/second-session reads, and drops that table.
 5. Verify an invalid token is rejected and an unavailable endpoint fails without opening a local file. End the tunnel and SSH forwarding; delete the temporary credential. Confirm production still uses its original local route.
 
-The temporary session requires explicit approval of its exact target, document and parameters. It is not approval for cutover. Before cutover, replace the operator relay with a supervised secure connection running directly from System76, with scoped renewable credentials and a verified reconnect/failure policy, or a verified TLS endpoint. Review that implementation separately.
+This temporary session was explicitly approved and completed. It was not approval for cutover. Before cutover, replace the operator relay with a supervised secure connection running directly from System76, with scoped renewable credentials and a verified reconnect/failure policy, or a verified TLS endpoint. Review that implementation separately.
 
 ## Gates before requesting cutover approval
 
 - Full offline suite passes on the candidate’s pinned client, including the 05:30 reader, schema, ingestion, job-history and read-only app tests.
 - Real certificate tests pass: trusted TLS works; an untrusted certificate and wrong hostname fail; no local-file fallback occurs.
-- The encrypted AWS probe passes and removes its synthetic table.
+- **Passed:** the encrypted AWS probe removed its synthetic table, rejected invalid authentication and failed closed after tunnel shutdown.
 - A direct, supervised System76-to-AWS secure transport and credential refresh are proven. Loss of the tunnel or authentication must fail closed; it must not redirect a writer to the local database.
 - All production processes use the common connector. Preserve local routing for `:memory:` and explicit secondary database files.
 - Measure representative read, ingestion and lock/timeout behavior before choosing a maintenance window. The full regression suite primarily uses local fixtures; it does not certify every production workload remotely.
@@ -63,4 +65,4 @@ The temporary session requires explicit approval of its exact target, document a
 
 ## Approval boundary
 
-Connection testing and production cutover are separate decisions. Present the connection results, measured maintenance estimate, final transport/credential setup and exact process/automation inventory before asking for cutover approval. No production switch has been performed.
+Connection testing and production cutover are separate decisions. Present the connection results, measured maintenance estimate, final transport/credential setup and exact process/automation inventory before asking for cutover approval. No production switch has been performed. The completed test proves the temporary operator-relayed path; the direct supervised production transport is still a separate readiness gate.

@@ -91,3 +91,5 @@ reconcile changes back to the local file before resuming local writers.
 ## Reconciled candidate and cutover gate
 
 The application connector is reconciled with current `main`, including the weekly planner and its 05:30 morning brief. It remains opt-in; production still uses the local database. See [the cutover plan](../../../docs/AWS_Quack_Cutover.md) for the encrypted test, migration gates and rollback after remote writes. Do not use the original public HTTP probe as the application connection test.
+
+The approved temporary encrypted application probe passed on December 26, 2026: upsert, commit, rollback, second-session reads, invalid-token rejection and fail-closed tunnel outage. The synthetic table, temporary forwarding and credentials were removed. Production stayed on the original local route. This test used an operator relay; it does not establish the supervised direct System76 connection needed for cutover.
