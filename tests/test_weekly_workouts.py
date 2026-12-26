@@ -245,6 +245,8 @@ class WeeklyWorkoutTests(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM weekly_workout_plans').fetchone(), (0,))
 
     def test_benchmark_moved_to_tuesday_replaces_monday_only(self):
+        from scripts.weekly_workout_morning import morning_workout
+
         with connect(self.db) as c:
             define(c,'example','Assessment','Fixed test protocol','Endurance',self.day+timedelta(days=1))
         plan = self.generate()
@@ -253,6 +255,20 @@ class WeeklyWorkoutTests(unittest.TestCase):
         self.assertEqual(main[0]['protocol'],'Fixed test protocol')
         self.assertEqual(main[1]['kind'],'fitness')
         self.assertNotIn('main_minutes',main[0])
+        message = morning_workout(self.day + timedelta(days=1), db_path=self.db)
+        self.assertIn('Fixed test protocol', message)
+        self.assertNotIn('Wall squats', message)
+
+    def test_saved_benchmark_is_delivered_on_its_fixed_rest_day(self):
+        from scripts.weekly_workout_morning import morning_workout
+
+        scheduled = self.day + timedelta(days=2)
+        with connect(self.db) as con:
+            define(con, 'example', 'Assessment', 'Fixed test protocol', 'Endurance', scheduled)
+        self.generate()
+        message = morning_workout(scheduled, db_path=self.db)
+        self.assertIn('Fixed test protocol', message)
+        self.assertNotIn('2025-01-10', message)
 
     def test_changed_or_missing_brief_is_not_silently_ignored(self):
         with self.assertRaises(FileNotFoundError):

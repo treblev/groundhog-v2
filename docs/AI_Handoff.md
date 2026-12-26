@@ -33,7 +33,8 @@ workouts ──→ semantic chunk builder ──→ Ollama embeddings ──→ 
 - **Semantic retrieval**: `search_documents` indexes and ranks stored workout plans, weekly Supertrend alert history, active user-authored ticker notes, and Garmin activity-progress notes locally. Exact activity comparisons use `get_activity_progress`; exploratory history uses semantic retrieval.
 - **Direct commands**: One Groundhog commands plugin handles ask, expenses, ticker notes and weekly review without outer-model routing.
 - **Scheduling**: OpenClaw cron under `openclaw` (stocks: 5 PM America/Phoenix on weekdays; Garmin: 5 PM daily)
-- **AI**: Ollama local only. `qwen3.6:latest` for SQL/text, `qwen3-vl:latest` for vision, `qwen3-embedding:0.6b` for memory and semantic-search embeddings. No external API calls with personal data.
+- **Weekly workout planner**: Sunday 19:00 Phoenix generation saves Monday/Friday workouts and reserves fixed benchmarks. The 05:30 morning brief includes only today’s saved workout; no whole-week Telegram message or separate 05:25 message. Activity reporting remains separate. See [planner handoff](Weekly_Workout_Handoff.md) for candidate and deployment status.
+- **AI**: Ollama for local AI. `qwen3.6:latest` for SQL/text, `qwen3-vl:latest` for vision, `qwen3-embedding:0.6b` for memory and semantic-search embeddings. Only the weekly workout planner may send eligible programmed gym section text and generic rules/reference workouts to the configured OpenClaw OpenAI model. Annual briefs, Garmin, health data, results and notes stay local.
 
 ---
 

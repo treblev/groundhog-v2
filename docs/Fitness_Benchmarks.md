@@ -34,7 +34,7 @@ Optional `--notes` and `--recovery-drop` (bpm) preserve information absent from 
 ## Annual training brief
 
 Keep user-approved annual principles in the local, gitignored file
-`data/training/YYYY.md`. The year is the year of the workouts being planned.
+`data/training/YYYY.md`. The week’s Monday determines the year of the brief.
 Read that file before selecting or adapting weekly workouts, then check
 `fitness_benchmark_plan` for fixed appointments. Report a missing brief instead
 of inventing personal objectives. Quarterly and monthly focuses can be added

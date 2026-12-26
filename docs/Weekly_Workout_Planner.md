@@ -1,6 +1,6 @@
 # Weekly workout planner
 
-> **Status: deployed.** The first run is scheduled for Sunday, December 27, 2026 at 19:00 Phoenix for the week of December 28. The recurring Sunday job starts after that plan saves successfully.
+> **Status: reconciled merge candidate on `main` (`bfd93ec`).** This candidate has not been merged or deployed. The earlier planner and 05:30 brief configuration are deployed. The first generation is scheduled for Sunday, December 27, 2026 at 19:00 Phoenix for the week of December 28; recurring generation starts after a successful save.
 
 ## Goal
 
@@ -24,7 +24,7 @@ Write two varied, intermediate workouts a week, for Monday and Friday mornings.
 | Saturday | Wall squats |
 | Sunday | Nothing planned |
 
-Wall squats are 4 × 2 minutes with 2 minutes rest, 14 minutes total. A scheduled benchmark replaces the Monday or Friday workout and keeps its exact protocol.
+Wall squats are 4 × 2 minutes with 2 minutes rest, 14 minutes total. A scheduled benchmark replaces the Monday or Friday workout and keeps its exact protocol. If its initial appointment falls on another weekday, keep that date; its morning delivery takes priority over the normal reminder or rest day.
 
 ## How a week is made
 
@@ -126,7 +126,7 @@ The whole morning brief moves from 07:00 to **05:30 Phoenix**, with the day's wo
 
 - The brief only reads the saved plan. It never generates one.
 - The 05:30 brief runs `scripts/weekly_workout_morning.py` and includes its output verbatim at the top of the same message, followed by the market update. The brief's model must not rewrite reps, rest or times. No separate workout message is sent.
-- On Monday or Friday, if no plan is saved, say so. Wall-squat reminders do not require a saved plan. Wednesday and Sunday produce no workout text.
+- On Monday or Friday, if no plan is saved, say so. Wall-squat reminders do not require a saved plan. Wednesday and Sunday produce no workout text unless a fixed benchmark is saved for that date.
 - The old 05:25 workout automation is disabled. The reader never generates a plan or queues an outbox event.
 - The deployed brief instructions are kept in `deploy/openclaw/prompts/morning-brief.txt`.
 
@@ -135,7 +135,7 @@ The whole morning brief moves from 07:00 to **05:30 Phoenix**, with the day's wo
 1. Fix the source filter in `agent/weekly_workouts.py`, with a test for each row of the [source filter](#source-filter) table. **Done.**
 2. Add the OpenClaw Luna call, reference set and Python checks. Review four sample weeks before saving any. **Done. Jan 4 preview passed; Jan 11 failed a timing check and the prompt was tightened. The user stopped further previews.**
 3. Add the model name and explicit replace behavior to storage. **Done.**
-4. Deploy the build to System76. **Done; portal returned HTTP 200.**
+4. Deploy the build to System76. **Earlier planner deployed; portal returned HTTP 200. The reconciled candidate is not deployed.**
 5. Add the Sunday job and failure alert (#46). **Scheduled for December 27. The first recurring run is January 3 after a successful save.**
 6. Move the brief to 05:30 and add the workout (#46). **Done; today’s workout is included in the 05:30 brief. The separate 05:25 job is disabled.**
 
@@ -162,5 +162,9 @@ python scripts/weekly_workouts.py show --week 2027-01-04
 Tests:
 
 ```sh
-python -m unittest tests.test_weekly_workouts tests.test_fitness_benchmarks tests.test_semantic_search
+(cd chart_app/web && npm ci && npm run build)
+python -m unittest tests.test_weekly_workouts tests.test_weekly_workout_portal \
+  tests.test_fitness_benchmarks tests.test_semantic_search \
+  tests.test_fitness_workflow tests.test_readonly_apps tests.test_operations_view
+python -m unittest discover -s tests -p 'test_*.py'
 ```
