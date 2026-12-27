@@ -9,9 +9,10 @@ private System76 source network.
 - Region: `us-east-2`
 - Instance type: `t3.small`
 - Root volume: encrypted `gp3`, 30 GiB
-- Quack listener: TCP `9494`
+- HTTPS endpoint: TCP `9494` on a dedicated Elastic IP; native Quack backend is loopback-only on `19495`
 - Authentication: a token stored in `/etc/groundhog/quack.env`
 - Network policy: port `9494` is allowed only from the System76 egress address
+- Supervision: backend and dedicated HTTPS services start at boot; certificate checks run daily
 - Snapshot staging: private S3 bucket `groundhog-duckdb-310666888144`, under `migration/`
 - Snapshot encryption: S3 SSE-S3 and encrypted EBS
 
@@ -71,13 +72,12 @@ GROUNDHOG_DB_BACKEND=quack
 GROUNDHOG_DB_QUACK_URI=quack:<verified-host>:9494
 GROUNDHOG_DB_QUACK_TOKEN=<private value>
 GROUNDHOG_DB_QUACK_DISABLE_SSL=false
+GROUNDHOG_DB_QUACK_CA_FILE=/protected/path/to/quack-ca.crt
 ```
 
-The original AWS listener serves HTTP. Secure the path before sending a
-credential. Use a trusted TLS endpoint (set `SSL_CERT_FILE` to a CA bundle
-for a private certificate), or an authenticated encrypted tunnel with a
-loopback URI and `GROUNDHOG_DB_QUACK_DISABLE_SSL=true`. The direct public
-HTTP endpoint is rejected. Keep the source IP restriction.
+The endpoint now serves verified HTTPS directly. Use the protected private CA file through `GROUNDHOG_DB_QUACK_CA_FILE`; do not replace the process-wide `SSL_CERT_FILE` or disable certificate verification. No operator relay, tunnel or AWS login is needed on System76.
+
+The dedicated Nginx service proxies only to the loopback backend. Its access log is disabled, and request replay is disabled. The existing private database configuration is unchanged; TLS assets live separately under `/etc/groundhog-quack-tls`. The root-only issuer renews an atomic leaf/key bundle when needed and reloads the HTTPS service. See the [Nginx HTTPS configuration](https://nginx.org/en/docs/http/configuring_https_servers.html) and the versioned service/config assets in this directory.
 
 Run `python scripts/verify_quack.py` on System76. The application connector
 reads the watchlist, writes a synthetic row twice in a unique table, checks
@@ -92,4 +92,8 @@ reconcile changes back to the local file before resuming local writers.
 
 The application connector is reconciled with current `main`, including the weekly planner and its 05:30 morning brief. It remains opt-in; production still uses the local database. See [the cutover plan](../../../docs/AWS_Quack_Cutover.md) for the encrypted test, migration gates and rollback after remote writes. Do not use the original public HTTP probe as the application connection test.
 
-The approved temporary encrypted application probe passed on December 26, 2026: upsert, commit, rollback, second-session reads, invalid-token rejection and fail-closed tunnel outage. The synthetic table, temporary forwarding and credentials were removed. Production stayed on the original local route. This test used an operator relay; it does not establish the supervised direct System76 connection needed for cutover.
+The approved temporary encrypted application probe passed on December 26, 2026: upsert, commit, rollback, second-session reads, invalid-token rejection and fail-closed tunnel outage. The synthetic table, temporary forwarding and credentials were removed. Production stayed on the original local route. This historical test used an operator relay. The permanent direct connection described below replaces it.
+
+## Permanent connection validation
+
+The direct TLS 1.3 path, automatic recovery after a controlled HTTPS process failure, daily certificate renewal and a full pilot snapshot refresh have been verified. All frozen table schemas/counts/fingerprints and views also matched through the application connector. The candidate suite passes 453 tests with two opt-in live-model checks skipped. Production remains on its local route; the [cutover plan](../../../docs/AWS_Quack_Cutover.md) is ready for approval.

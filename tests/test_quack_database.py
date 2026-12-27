@@ -1,5 +1,4 @@
 import http.client
-import os
 import secrets
 import shutil
 import ssl
@@ -25,6 +24,11 @@ class QuackDatabaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "loopback"):
             QuackConnection("quack:example.org:9494", "sample", disable_ssl=True,
                             read_only=False, timeout=5)
+
+    def test_missing_private_ca_is_rejected_before_connecting(self):
+        with self.assertRaisesRegex(ValueError, "CA_FILE"):
+            QuackConnection("quack:example.org:9494", "sample", disable_ssl=False,
+                            read_only=True, timeout=5, ca_file="/missing/quack-ca.pem")
 
     def test_quack_rejects_local_file_as_uri(self):
         with self.assertRaisesRegex(ValueError, "URI"):
@@ -189,7 +193,7 @@ class LiveExtensionTests(unittest.TestCase):
     def test_trusted_tls_runs_the_real_connector_probe(self):
         port, certificate = self.tls_endpoint()
         with (
-            patch.dict(os.environ, {"SSL_CERT_FILE": str(certificate)}),
+            patch.multiple(database, DB_QUACK_CA_FILE=certificate),
             patch.multiple(database, DB_QUACK_URI=f"quack:localhost:{port}",
                            DB_QUACK_DISABLE_SSL=False),
             patch.multiple(verify_quack, DB_BACKEND="quack", DB_PATH=self.path),
@@ -208,7 +212,7 @@ class LiveExtensionTests(unittest.TestCase):
             ["synthetic", at, "cadence", None, None],
         ]
         with (
-            patch.dict(os.environ, {"SSL_CERT_FILE": str(certificate)}),
+            patch.multiple(database, DB_QUACK_CA_FILE=certificate),
             patch.multiple(database, DB_QUACK_URI=f"quack:localhost:{port}",
                            DB_QUACK_DISABLE_SSL=False),
         ):
@@ -236,7 +240,7 @@ class LiveExtensionTests(unittest.TestCase):
     def test_tls_rejects_a_hostname_mismatch_without_local_fallback(self):
         port, certificate = self.tls_endpoint()
         with (
-            patch.dict(os.environ, {"SSL_CERT_FILE": str(certificate)}),
+            patch.multiple(database, DB_QUACK_CA_FILE=certificate),
             patch.multiple(database, DB_QUACK_URI=f"quack:127.0.0.1:{port}",
                            DB_QUACK_DISABLE_SSL=False),
         ):

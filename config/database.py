@@ -16,6 +16,7 @@ from config.settings import (
     DB_BACKEND,
     DB_LOCK_TIMEOUT_SECONDS,
     DB_PATH,
+    DB_QUACK_CA_FILE,
     DB_QUACK_DISABLE_SSL,
     DB_QUACK_TOKEN,
     DB_QUACK_URI,
@@ -92,7 +93,7 @@ def connect(db_path: Path | str, *, read_only: bool = False,
 
         return QuackConnection(
             DB_QUACK_URI, DB_QUACK_TOKEN, disable_ssl=DB_QUACK_DISABLE_SSL,
-            read_only=read_only, timeout=timeout,
+            read_only=read_only, timeout=timeout, ca_file=DB_QUACK_CA_FILE,
         )
     owner = (str(path), threading.get_ident())
     with _owners_guard:

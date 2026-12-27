@@ -2,6 +2,7 @@
 
 from datetime import date, time, timedelta
 from decimal import Decimal
+from pathlib import Path
 import math
 import re
 import ssl
@@ -27,7 +28,7 @@ def _argument(value):
 class QuackConnection:
     """Run every statement on one remote session, including transaction control."""
 
-    def __init__(self, uri, token, *, disable_ssl, read_only, timeout):
+    def __init__(self, uri, token, *, disable_ssl, read_only, timeout, ca_file=None):
         if not uri or not token:
             raise RuntimeError("Quack requires GROUNDHOG_DB_QUACK_URI and GROUNDHOG_DB_QUACK_TOKEN.")
         endpoint = re.fullmatch(r"quack:(?://)?([\w.-]+|\[[0-9a-fA-F:]+\])(?::(\d+))?", uri)
@@ -35,6 +36,8 @@ class QuackConnection:
             raise ValueError("Invalid GROUNDHOG_DB_QUACK_URI. Use quack:host:port.")
         if disable_ssl and endpoint[1] not in ("localhost", "127.0.0.1", "[::1]"):
             raise ValueError("Unencrypted Quack connections require a loopback endpoint.")
+        if not disable_ssl and ca_file is not None and not Path(ca_file).is_file():
+            raise ValueError("GROUNDHOG_DB_QUACK_CA_FILE must name an existing CA certificate file.")
         self._read_only = read_only
         self._prepared = None
         self._client = client = duckdb.connect(":memory:")
@@ -47,7 +50,7 @@ class QuackConnection:
             if not disable_ssl:
                 client.execute("SET enable_server_cert_verification = true")
                 client.execute("SET enable_curl_server_cert_verification = true")
-                ca_file = ssl.get_default_verify_paths().cafile
+                ca_file = str(ca_file) if ca_file is not None else ssl.get_default_verify_paths().cafile
                 if ca_file:
                     client.execute("SET ca_cert_file = ?", [ca_file])
             client.execute("CREATE SECRET gh_auth (TYPE quack, TOKEN ?, SCOPE ?)", [token, uri])

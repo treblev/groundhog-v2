@@ -1,68 +1,65 @@
 # AWS DuckDB cutover plan
 
-**Status: preparation only. Production remains local.** The connector branch is reconciled with `main` at `9aae19f`. Nothing in this plan authorizes switching production, changing its environment, starting persistent tunnels or refreshing the cloud database.
+**Status: direct HTTPS and pilot refresh complete. Production remains local.** The connector branch is reconciled with `main` at `9aae19f`. Application cutover requires separate approval.
 
-## Current state
+## Ready and verified
 
-| Component | State |
+| Component | Verified state |
 | --- | --- |
-| System76 production | Local DuckDB, client 1.5.3; current `main`; 05:30 morning brief retained |
-| AWS database | Existing DuckDB 1.5.3 server and an earlier snapshot; not the production authority |
-| Candidate client | Isolated DuckDB 1.5.4 with the pinned signed Quack build `e48975a` |
-| AWS transport | Port 9494 currently serves HTTP with a source-IP restriction; do not send credentials directly over that path |
-| AWS management | Existing managed node is online; no SSH key or SSH ingress is configured |
+| System76 production | Original local DuckDB 1.5.3 route, environment, services and 05:30 brief retained |
+| Direct connection | System76 → AWS over verified TLS 1.3; no operator relay or AWS login on System76 |
+| Endpoint | Dedicated Elastic IP attached to the existing host; existing source-IP restriction retained |
+| AWS backend | DuckDB 1.5.3 bound only to loopback behind the HTTPS endpoint |
+| Availability | Backend and HTTPS services enabled at boot; HTTPS failure recovered automatically |
+| Certificates | Daily renewal check, stable private CA, atomic leaf/key bundle and automatic reload |
+| Candidate client | Isolated DuckDB 1.5.4, signed Quack build `e48975a`, per-connection CA trust |
+| Pilot data | Refreshed from a consistent production snapshot; file checksum, all schemas, counts, fingerprints and views match |
 
-## Validation completed
+The earlier operator-relayed test also passed and was cleaned up. The current path is direct; it needs neither an operator computer nor a running tunnel.
 
-- Reconciled with `main` without changing production. The default backend remains `local`; the weekly planner and its 05:30 brief are retained.
-- Full isolated System76 suite: **447 tests, two opt-in live-model checks skipped, no failures**. The chart assets build.
-- Real TLS integration tests passed against disposable local servers: trusted certificates work; untrusted certificates and incorrect hostnames fail; failed authentication does not create a local database fallback. Synthetic batched sample upserts preserve timestamps, nulls and last-value conflict handling over TLS.
-- Linux client binary matches the recorded signed-build hash. Local locking tests and Garmin ingestion tests pass with the candidate client.
-- The explicitly approved encrypted AWS application probe passed through temporary SSH and Session Manager forwarding, with both listeners confined to loopback. The probe, including authentication checks, completed in about five seconds. No token was sent over the public HTTP listener.
-- Upsert, commit, rollback and second-session reads passed against the AWS pilot copy. The synthetic probe table was removed. Invalid authentication was rejected; closing the tunnel failed closed without creating a local fallback file.
-- The owned Session Manager session is verified `Terminated`; SSH forwarding and both temporary credential files were removed. Production revision, environment, service PIDs, database client and delivery schedules matched their pre-test values.
-- Production remains on its existing `main` release and local database. No production environment, schedule, worker or service has been changed.
+## Completed validation
 
-## Connection test before cutover
+- Full isolated candidate suite: **453 tests, two opt-in live-model checks skipped, no failures**. Chart assets build.
+- Trusted TLS succeeds. Untrusted certificates, incorrect hostnames and missing CA files are rejected without a local-file fallback. The private CA applies only to the Quack connection, not other HTTPS clients.
+- Certificate creation, repeat/no-op behavior, renewal, subject change and incomplete-issuer rejection pass real OpenSSL checks.
+- The AWS direct probe passed upsert, commit, rollback and second-session reads. Its synthetic table was removed.
+- A controlled HTTPS service failure produced fail-closed client errors, followed by successful fresh connections after automatic restart. No local fallback file appeared.
+- The refresh matched the frozen source file checksum and all table/view metadata on the AWS host. The application connector independently matched every table schema, count and fingerprint, plus all views, over direct HTTPS.
+- Production has not been routed to AWS. No primary application service or schedule was stopped or switched during preparation.
 
-The test uses an isolated candidate checkout and environment. It does not change the production checkout, Python environment, database configuration, services, schedules or writer routing.
+## Deployment and secret boundaries
 
-1. Start a temporary Session Manager port-forwarding session to the existing AWS database node: remote port 9494, operator loopback port 19494. Use the authenticated operator profile in the selected Region. No ingress or IAM changes are required by the proposed test.
-2. Forward System76 loopback port 19494 to the operator’s loopback tunnel using the existing authenticated SSH connection. This temporary two-hop path is for testing only. It must not become a production dependency on the operator’s computer.
-3. Load the existing test credential from its private encrypted bootstrap object over HTTPS, with the expected project owner checked. Transfer it only through SSH stdin to a mode-0600 file in the private validation directory. Never place it in command arguments, output, Git or a model prompt.
-4. Run `scripts/verify_quack.py` using the isolated candidate, `GROUNDHOG_DB_BACKEND=quack`, a loopback URI and `GROUNDHOG_DB_QUACK_DISABLE_SSL=true`. HTTP is confined to loopback; the inter-host hops are encrypted by SSH and Session Manager. The probe reads only a presence check from the snapshot, creates a unique synthetic table, verifies upsert/commit/rollback/second-session reads, and drops that table.
-5. Verify an invalid token is rejected and an unavailable endpoint fails without opening a local file. End the tunnel and SSH forwarding; delete the temporary credential. Confirm production still uses its original local route.
+The AWS endpoint uses the versioned assets in `deploy/aws/duckdb`: a dedicated Nginx config/service and certificate-renewal script/service/timer. It owns public port 9494 and proxies to loopback port 19495. The pre-existing private database configuration directory keeps its permissions. TLS configuration and PKI live separately under `/etc/groundhog-quack-tls`; the CA signing key is root-only and never exported.
 
-This temporary session was explicitly approved and completed. It was not approval for cutover. Before cutover, replace the operator relay with a supervised secure connection running directly from System76, with scoped renewable credentials and a verified reconnect/failure policy, or a verified TLS endpoint. Review that implementation separately.
+System76's candidate-only CA and connection file live outside Git and outside the production environment, under the service user's private configuration directory. The secret file is mode 0600. `GROUNDHOG_DB_QUACK_CA_FILE` configures only the DuckDB client's trust. Keep `GROUNDHOG_DB_QUACK_DISABLE_SSL=false` on the direct endpoint.
 
-## Gates before requesting cutover approval
+The existing AWS security group still accepts this port only from the System76 egress address. No IAM permissions were expanded. The host rejected Run Command before execution; installation used its existing authenticated Session Manager shell instead. Management sessions are closed after each operation; they are not part of the data path.
 
-- Full offline suite passes on the candidate’s pinned client, including the 05:30 reader, schema, ingestion, job-history and read-only app tests.
-- Real certificate tests pass: trusted TLS works; an untrusted certificate and wrong hostname fail; no local-file fallback occurs.
-- **Passed:** the encrypted AWS probe removed its synthetic table, rejected invalid authentication and failed closed after tunnel shutdown.
-- A direct, supervised System76-to-AWS secure transport and credential refresh are proven. Loss of the tunnel or authentication must fail closed; it must not redirect a writer to the local database.
-- All production processes use the common connector. Preserve local routing for `:memory:` and explicit secondary database files.
-- Measure representative read, ingestion and lock/timeout behavior before choosing a maintenance window. The full regression suite primarily uses local fixtures; it does not certify every production workload remotely.
-- Inventory and save exact service paths, environment files, enabled automation states and running processes. Keep this private operational inventory outside Git. Confirm a database backup and restore path.
-- Keep the authoritative source frozen during the final snapshot and writer switch. Do not combine independent local and remote write histories.
+Snapshot and manifest uploads use short-lived signed HTTPS requests and the existing private encrypted migration prefix. No AWS credentials are installed on System76. Private manifests, backups and logs remain outside Git. The pilot is a preparation copy; normal application writes are still local.
 
-## Proposed cutover, after approval
+## Measured preparation time
 
-1. **Choose a maintenance window.** Avoid the 17:00 ingestion, Sunday 18:00 reports, Sunday 19:00 planner generation and 05:30 brief. Allow time for the measured snapshot transfer, verification and rollback.
-2. **Stop all writers.** Save and suspend the relevant OpenClaw triggers, stop the media worker and block interactive writes. The simplest bounded option is to stop the Gateway during the maintenance window. Close persistent MCP and manual database sessions. Include notification delivery, notes/todos/memory writes, calendar-related notifications, summaries and the planner, not just ingestion. Preserve the queued media files and receipts.
-3. **Freeze and back up local data.** Hold the existing database advisory lock, checkpoint DuckDB and take a recoverable snapshot. Record schema, per-table row counts and fingerprints using matching engine versions. Keep manifests private. Keep Garmin SQLite staging, job-history SQLite, annual briefs, media queues, logs and other local sidecars on System76.
-4. **Refresh AWS.** Back up the earlier cloud copy, stop its single database owner, transfer the approved frozen snapshot over the encrypted path, then restart the server. Include the planner and benchmark schema. Compare every table’s schema/count/fingerprint against the frozen source; sample key views through the candidate connector. Any mismatch stops cutover.
-5. **Prepare every client.** Use the validated isolated 1.5.4 client and pinned extension; keep the server on 1.5.3. Update all approved application processes to the same secure endpoint and secret reference. Retain the absolute `GROUNDHOG_DB_PATH` for routing and local sidecar identity. Do not open that local file as a second writer.
-6. **Switch together.** Set `GROUNDHOG_DB_BACKEND=quack` for the entire production cohort. Restart all persistent processes, including the Gateway/MCP sessions, chart and media worker, so none retain old local settings. Confirm the active route in each process before releasing normal writes.
-7. **Validate, then resume.** Run the synthetic transaction probe and controlled live smoke checks. Confirm source metadata did not change locally during the freeze. Restore the saved automation states exactly; do not enable retired timers or replay historical notifications. Verify the current-day reader without sending an extra brief.
-8. **Observe the first normal workload cycle.** Confirm fresh remote writes, job outcomes, queue progress, notification receipts and acceptable elapsed times. Preserve the existing 05:30 combined brief, disable whole-week delivery and leave the separate 05:25 job disabled. Do not run a second ingestion or summary merely to test notification delivery.
+The current snapshot was about 103 MiB. Copying it under the local database lock took 0.15 s; manifest generation took 0.71 s after the lock was released. Upload took 10.67 s. Cloud installation and native verification took 3.10 s; full table/view comparison through HTTPS took 7.85 s. These measurements guide the window; they are not a latency benchmark or a guarantee for a future snapshot.
+
+Plan a **five-minute maintenance window**, away from the 17:00 ingestion, Sunday 18:00 reports, Sunday 19:00 planner generation and 05:30 brief. Staging the application release and client environment happens before the window.
+
+## Proposed cutover — requires approval
+
+1. **Stage the tested release.** Merge the reviewed connector branch, prepare its isolated 1.5.4 client and pinned extension, build the chart and keep local routing until the window. Save exact current release paths, environment files and enabled automation states privately.
+2. **Freeze all writers.** Stop the Gateway/MCP sessions and media worker for the bounded window, block interactive writes and close manual database connections. This pauses ingestion, reports, planner generation, delivery-state updates, notes/todos/memory and calendar-related notifications. Preserve queued media and notification receipts. Do not merely pause stock ingestion.
+3. **Take the final snapshot and refresh AWS.** Checkpoint and back up the frozen local database. Repeat the approved encrypted upload and verified pilot replacement. Match schemas, counts, fingerprints and views through the connector before releasing writes. This final pass includes writes that arrived after the preparation snapshot.
+4. **Switch the complete cohort.** Keep the absolute `GROUNDHOG_DB_PATH` for routing identity and local sidecars. Set `GROUNDHOG_DB_BACKEND=quack`, the direct HTTPS endpoint, protected token and per-connection CA for every application process. Keep certificate verification enabled. Restart the Gateway/MCP sessions, chart and worker so no process retains a local writer connection.
+5. **Validate and resume.** Run the controlled transaction probe and live smoke checks, confirm the active route, then restore the saved automation states exactly. Keep the **05:30 combined brief**, no whole-week Telegram send and the separate **05:25 job disabled**. Do not replay ingestion, summaries or notifications just to test them.
+6. **Observe the first normal cycle.** Confirm remote writes, job outcomes, queue progress and notification receipts. Keep the local snapshot and release rollback assets until normal operation and restore have been verified.
+
+Garmin SQLite staging, job-history SQLite, annual training briefs, media queues, logs and other local sidecars remain on System76. Ollama inference and embeddings stay local. Only the database route changes.
 
 ## Rollback
 
-**Before any remote production write:** keep writers stopped, restore local routing and the saved release/environment, restart every persistent process, then restore the original automation states. The frozen local source is still authoritative.
+**Before any remote production write:** keep writers stopped, restore the original local route/release/environment, restart every persistent process, then restore the saved automation states. The frozen local database is still authoritative.
 
-**After remote production writes:** stop all writers again. The AWS copy now contains changes absent from the local snapshot. Checkpoint and transfer the current authoritative AWS database back to System76, verify the restored schemas/counts/fingerprints and notification receipts, then restore local routing and restart the full cohort. Never simply toggle back to a stale local file. Keep both snapshots until reconciliation and a successful restore are verified.
+**After remote production writes:** stop writers again. Checkpoint and transfer the current authoritative AWS database back to System76, verify its restored schema/counts/fingerprints and notification receipts, then restore local routing and restart the complete cohort. Never resume a stale local copy merely by toggling the environment variable.
 
 ## Approval boundary
 
-Connection testing and production cutover are separate decisions. Present the connection results, measured maintenance estimate, final transport/credential setup and exact process/automation inventory before asking for cutover approval. No production switch has been performed. The completed test proves the temporary operator-relayed path; the direct supervised production transport is still a separate readiness gate.
+The direct connection and preparation refresh are complete. The only remaining transition is the approved maintenance-window cutover above. Production has not been switched.
