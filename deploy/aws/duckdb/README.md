@@ -90,10 +90,10 @@ reconcile changes back to the local file before resuming local writers.
 
 ## Reconciled candidate and cutover gate
 
-The application connector is reconciled with current `main`, including the weekly planner and its 05:30 morning brief. It remains opt-in; production still uses the local database. See [the cutover plan](../../../docs/AWS_Quack_Cutover.md) for the encrypted test, migration gates and rollback after remote writes. Do not use the original public HTTP probe as the application connection test.
+The application connector is reconciled with current `main`, including the weekly planner and its 05:30 morning brief. The connector remains opt-in in code; production now explicitly selects the AWS backend. See [the cutover plan](../../../docs/AWS_Quack_Cutover.md) for the encrypted test, migration gates and rollback after remote writes. Do not use the original public HTTP probe as the application connection test.
 
 The approved temporary encrypted application probe passed on December 26, 2026: upsert, commit, rollback, second-session reads, invalid-token rejection and fail-closed tunnel outage. The synthetic table, temporary forwarding and credentials were removed. Production stayed on the original local route. This historical test used an operator relay. The permanent direct connection described below replaces it.
 
 ## Permanent connection validation
 
-The direct TLS 1.3 path, automatic recovery after a controlled HTTPS process failure, daily certificate renewal and a full pilot snapshot refresh have been verified. All frozen table schemas/counts/fingerprints and views also matched through the application connector. The candidate suite passes 453 tests with two opt-in live-model checks skipped. Production remains on its local route; the [cutover plan](../../../docs/AWS_Quack_Cutover.md) is ready for approval.
+The direct TLS 1.3 path, automatic recovery after a controlled HTTPS process failure, daily certificate renewal and a full pilot snapshot refresh have been verified. All frozen table schemas/counts/fingerprints and views also matched through the application connector. The candidate suite passes 453 tests with two opt-in live-model checks skipped. The approved production cutover is complete. The final frozen snapshot matched again, live application checks passed, and all original schedules were preserved. See the [cutover record and rollback procedure](../../../docs/AWS_Quack_Cutover.md).
