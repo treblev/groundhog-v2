@@ -1,5 +1,9 @@
 # Groundhog production inventory
 
+## AWS database cutover — December 27, 2026
+
+AWS DuckDB is now the authoritative database. Applications, OpenClaw scheduling, Ollama and file/SQLite sidecars remain on System76. The client is isolated DuckDB 1.5.4 with the pinned signed Quack extension; the server stays on 1.5.3 behind verified HTTPS. All application services and portal checks passed, with automation configurations unchanged. The original local DuckDB is a frozen read-only backup, not a second writer. See [the cutover record](AWS_Quack_Cutover.md) for verification and rollback.
+
 ## After consolidation
 
 Six enabled OpenClaw triggers. Daily ingestion replaces the first separate stock and Garmin commands and the weekend timer listed below. The other five schedules retain their times. Four command plugins became one. Media ingress and tracing remain separate. Only the main OpenClaw agent is registered. The chart and worker use the shared checkout. See [current operations](Linux_Operations.md).
