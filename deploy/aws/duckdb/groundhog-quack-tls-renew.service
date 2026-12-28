@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew Groundhog Quack HTTPS certificate
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/groundhog-quack-tls/renew.env
+ExecStart=/usr/bin/python3 /usr/local/bin/quack_tls_certificates.py --directory /etc/groundhog-quack-tls/pki --dns ${GROUNDHOG_QUACK_TLS_DNS} --ip ${GROUNDHOG_QUACK_TLS_IP} --group groundhog --reload-service groundhog-quack-tls.service
+UMask=0077

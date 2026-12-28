@@ -342,6 +342,20 @@ def _insert_generic_metrics(
     return count
 
 
+def _upsert_samples(con, rows):
+    """Send a whole sample batch in one request, retaining the last value per key."""
+    latest = {tuple(row[:3]): row for row in rows}
+    con.execute(
+        """
+        INSERT INTO garmin_activity_samples
+        SELECT unnest(?::VARCHAR[]), unnest(?::TIMESTAMP[]), unnest(?::VARCHAR[]),
+               unnest(?::DOUBLE[]), unnest(?::VARCHAR[])
+        ON CONFLICT DO UPDATE SET value=excluded.value, units=excluded.units
+        """,
+        [list(column) for column in zip(*latest.values())],
+    )
+
+
 def _import_activity_children(
     con: duckdb.DuckDBPyConnection,
     source: sqlite3.Connection,
@@ -381,16 +395,10 @@ def _import_activity_children(
         pending_samples.append([target_id, timestamp, row.get("name") or "unknown", _float(row.get("value")), row.get("units")])
         counts["samples"] += 1
         if len(pending_samples) >= 5000:
-            con.executemany(
-                "INSERT INTO garmin_activity_samples VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET value=excluded.value, units=excluded.units",
-                pending_samples,
-            )
+            _upsert_samples(con, pending_samples)
             pending_samples.clear()
     if pending_samples:
-        con.executemany(
-            "INSERT INTO garmin_activity_samples VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET value=excluded.value, units=excluded.units",
-            pending_samples,
-        )
+        _upsert_samples(con, pending_samples)
 
     for row in _rows(source, "activity_path", " WHERE activity_id = ?", [source_id]):
         raw_path = row.get("path_json")

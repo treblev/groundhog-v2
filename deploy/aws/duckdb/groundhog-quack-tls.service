@@ -1,0 +1,25 @@
+[Unit]
+Description=Groundhog Quack verified HTTPS endpoint
+After=network-online.target groundhog-quack.service
+Wants=network-online.target groundhog-quack.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=groundhog
+Group=groundhog
+RuntimeDirectory=groundhog-quack-tls
+RuntimeDirectoryMode=0750
+ExecStartPre=/usr/sbin/nginx -e stderr -t -c /etc/groundhog-quack-tls/nginx.conf
+ExecStart=/usr/sbin/nginx -e stderr -c /etc/groundhog-quack-tls/nginx.conf -g "daemon off;"
+ExecReload=/usr/sbin/nginx -e stderr -c /etc/groundhog-quack-tls/nginx.conf -s reload
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/groundhog-quack-tls
+
+[Install]
+WantedBy=multi-user.target
