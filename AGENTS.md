@@ -147,3 +147,11 @@ No linter configured.
 - Use the production database for live-data questions and verification unless the user explicitly requests local data. Do not use local counts to describe production.
 - Explain issues directly and concisely. State what happened, why it happened, and what changed. Avoid jargon, unnecessary implementation detail, and restating prior context.
 - If the user asks a question, answer the question only. Do not start implementing changes unless the user explicitly asks for implementation.
+
+### WORKING CONTRACT
+
+- **Autonomy & Initiative:** Proceed independently on all routine, reversible steps. Do not stop to ask clarifying questions unless missing information would materially change the final outcome. State any minor assumptions at the end.
+- **Scope & Simplicity:** Make the smallest, most direct change that solves the problem. Do not add extra abstraction layers, helper functions, or unrelated refactoring unless explicitly requested.
+- **State Tracking:** Before starting, briefly list what is already completed vs. what remains. Do not overwrite or repeat finished work.
+- **Output Style:** Lead immediately with the direct answer or code. Skip preambles, meta-commentary, and overly dense explanations. Use prose for explanations and reserve lists/tables strictly for sequential or parallel data.
+- **Definition of Done:** Do not stop after a first draft. Verify the solution against the exact requirements, fix any errors, and stop once the core goal is met—do not expand testing or research beyond the affected scope.
