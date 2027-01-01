@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from chart_app.server import create_app
 from chart_app.weekly_workout import load_portal_plan, portal_week, render_portal_page
-from agent.weekly_workouts import render
+from agent.weekly_workouts import render, render_morning_message
+from scripts.weekly_workout_morning import morning_workout
 from config.database import connect
 from ingestion.schema import init_db
 
@@ -47,6 +48,26 @@ class WeeklyWorkoutPortalTests(unittest.TestCase):
                                   now=datetime(2025, 1, 5, 20, 0, tzinfo=ZoneInfo('America/Phoenix')))
         self.assertIn(render(self.plan), page)
         self.assertIn('Weekly workout', page)
+
+    def test_saved_interval_protocol_matches_morning_reader(self):
+        day = {'date': '2025-01-06', 'kind': 'fitness', 'title': 'Intervals',
+               'format_type': 'intervals', 'format_label': 'incorrect', 'rounds': 2,
+               'work_seconds': 30, 'rest_seconds': 10, 'between_round_rest_seconds': 15,
+               'warmup_minutes': 5, 'cooldown_minutes': 5,
+               'cardio': {'amount': 20, 'unit': 'seconds', 'mode': 'bike'},
+               'movements': [{'name': 'Squats', 'reps': 5, 'hard': True, 'swap': 'chair squat'}],
+               'effort': 'Controlled', 'warmup': 'Warm up', 'cooldown': 'Cool down', 'sources': []}
+        self.plan['days'] = [day]
+        with connect(self.db) as con:
+            con.execute('UPDATE weekly_workout_plans SET plan = ?', [json.dumps(self.plan)])
+        page = render_portal_page(db_path=self.db,
+                                  now=datetime(2025, 1, 6, 5, 30, tzinfo=ZoneInfo('America/Phoenix')))
+        morning = morning_workout(date(2025, 1, 6), db_path=self.db)
+        self.assertEqual(morning, render_morning_message(self.plan, date(2025, 1, 6)))
+        self.assertIn(morning, page)
+        self.assertIn('15 seconds extra rest', morning)
+        self.assertNotIn('incorrect', page)
+        self.assertEqual(load_portal_plan(db_path=self.db, now=datetime(2025, 1, 6, tzinfo=ZoneInfo('America/Phoenix')))[1], self.plan)
 
     def test_missing_plan_is_reported_without_generating(self):
         _, plan = load_portal_plan(db_path=self.db,

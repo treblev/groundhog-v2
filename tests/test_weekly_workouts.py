@@ -314,6 +314,50 @@ class WeeklyWorkoutTests(unittest.TestCase):
         with connect(self.db, read_only=True) as c:
             self.assertEqual(c.execute('SELECT model_name FROM weekly_workout_plans').fetchone(), ('test-model',))
 
+    def test_interval_protocol_for_saved_plan(self):
+        workout = self.fake_generator('')['monday']
+        workout.update(format_type='intervals', format_label='misleading label', rounds=3,
+                       work_seconds=30, rest_seconds=30, between_round_rest_seconds=60,
+                       cardio={'mode': 'run', 'amount': 100, 'unit': 'meters'})
+        day = w._fitness_slot(self.day, workout, [])
+        plan = {'week_start': str(self.day), 'weekly_focus': '', 'limitations': '', 'days': [day]}
+        output = w.render(plan)
+        self.assertNotIn('misleading label', output)
+        self.assertIn('11 minutes', output)
+        self.assertIn('additional', output)
+        self.assertIn('no carried-over reps', output)
+        self.assertIn('easier swap: short-range lunge', output)
+        self.assertIn('rest for the remainder if finished early', output)
+        self.assertIn('Stop when the timer expires if unfinished', output)
+        self.assertIn('1. 100 meters run · 30 seconds work, then 30 seconds rest', output)
+        self.assertIn('2. 8 Reverse lunge · 30 seconds work, then 30 seconds rest', output)
+        self.assertIn('3. 10 Push-up · 30 seconds work, then 30 seconds rest', output)
+        self.assertLess(output.index('100 meters run'), output.index('8 Reverse lunge'))
+        self.assertLess(output.index('8 Reverse lunge'), output.index('10 Push-up'))
+        self.assertIn('100 meters run', w.render_morning_message(plan, self.day))
+
+    def test_interval_duration_boundaries_and_saved_seconds(self):
+        workout = self.fake_generator('')['monday']
+        workout.update(format_type='intervals', rounds=1, work_seconds=60, rest_seconds=0,
+                       between_round_rest_seconds=0,
+                       cardio={'mode': 'bike', 'amount': 20, 'unit': 'seconds'})
+        for seconds, accepted in ((1979, False), (1980, True), (2220, True), (2221, False)):
+            # Two rounds of three 60-second stations plus between-round rest.
+            workout.update(rounds=2, work_seconds=60, rest_seconds=0,
+                           between_round_rest_seconds=seconds - 360)
+            errors = w.validate_workout(workout, on=self.day)
+            self.assertEqual(any('33–37 minutes' in e for e in errors), not accepted)
+        workout.update(rounds=1, work_seconds=31, rest_seconds=5,
+                       between_round_rest_seconds=60)
+        day = w._fitness_slot(self.day, workout, [])
+        plan = {'week_start': str(self.day), 'weekly_focus': '', 'limitations': '', 'days': [day]}
+        text = w.render(plan)
+        self.assertIn('1 minutes 48 seconds main', text)
+        self.assertIn('11 minutes 48 seconds total', text)
+        self.assertIn('skip it after the final round', text)
+        day['between_round_rest_seconds'] = 0
+        self.assertIn('No extra rest between rounds', w.render(plan))
+
     def test_every_x_minutes_requires_one_minute_of_rest(self):
         workout = {
             'title': 'Rounds', 'effort': 'Controlled', 'format_type': 'every_x_minutes',

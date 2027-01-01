@@ -168,3 +168,7 @@ python -m unittest tests.test_weekly_workouts tests.test_weekly_workout_portal \
   tests.test_fitness_workflow tests.test_readonly_apps tests.test_operations_view
 python -m unittest discover -s tests -p 'test_*.py'
 ```
+
+## Interval timing
+
+Each cardio or movement item is a separate station. Complete its target within the work window; rest if finished early and stop at the timer if unfinished. Station rest follows every station, including the final one. Extra round rest is additional and occurs only between rounds. New interval blocks target 35 minutes and must last 33–37 minutes inclusive. Saved plans display their calculated main and total durations without being regenerated.
