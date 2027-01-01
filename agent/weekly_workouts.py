@@ -211,6 +211,17 @@ def estimate_station_seconds(workout):
     ]
 
 
+def interval_duration_seconds(workout):
+    return (workout['rounds'] * (len(workout['movements']) + 1)
+            * (workout['work_seconds'] + workout['rest_seconds'])
+            + max(0, workout['rounds'] - 1) * (workout.get('between_round_rest_seconds') or 0))
+
+
+def _duration(seconds):
+    minutes, seconds = divmod(seconds, 60)
+    return f'{minutes} minutes' + (f' {seconds} seconds' if seconds else '')
+
+
 def validate_workout(workout, *, on, previous_movements=(), source_texts=()):
     """Return validation errors for a generated main workout."""
     errors = []
@@ -266,8 +277,8 @@ def validate_workout(workout, *, on, previous_movements=(), source_texts=()):
             between = workout.get('between_round_rest_seconds', 0)
             if not isinstance(rounds, int) or rounds <= 0 or not all(isinstance(x, int) and x >= 0 for x in (work, rest, between)) or work <= 0:
                 errors.append('Intervals need rounds, work_seconds, rest_seconds and optional between-round rest.')
-            elif rounds * (len(movements) + 1) * (work + rest) + max(0, rounds - 1) * between > 2100:
-                errors.append('Intervals exceed the 35-minute main block.')
+            elif not 1980 <= interval_duration_seconds(workout) <= 2220:
+                errors.append('Intervals must last 33–37 minutes inclusive.')
             elif max(estimate_station_seconds(workout)) > work:
                 required = max(estimate_station_seconds(workout))
                 errors.append(f'The estimated work exceeds the on-time interval; allow at least {required} seconds.')
@@ -315,7 +326,7 @@ def workout_prompt(week, source_by_day):
         f'Create intermediate 35-minute main workouts for the week of {week.isoformat()}. '
         'Return exactly one JSON object with only these requested weekday keys using this shape: '
         + json.dumps(schema) + '\n'
-        + 'Each workout has a five-minute warm-up, 35-minute main block and five-minute cooldown. '
+        + 'Each workout has a five-minute warm-up, approximately 35-minute main block and five-minute cooldown. '
         + 'Use 2–4 movements plus one run, row or bike; one or two hard movements with an easier swap; '
         + 'effort about 7/10 with 2–3 reps in reserve. Across both days cover squat, hinge, push, pull and core. '
         + 'Monday may have at most one squat or jumping movement. Use different formats on the two days. '
@@ -330,9 +341,9 @@ def workout_prompt(week, source_by_day):
         + 'long_rounds uses integer rounds; its interval/work/rest/between fields are null.\n'
         + 'Cardio units: run and row always use meters. Bike uses meters or seconds; seconds means a timed bike effort. '
         + 'Never use seconds for running or rowing.\n'
-        + 'For intervals, work_seconds must cover the longest single station. Estimate run at 30 seconds per 100 m, '
+        + 'For intervals, each cardio or movement item is a separate station; reps are targets within its work window. Station rest follows every station, and between-round rest is additional only between rounds. Target 33–37 minutes inclusive using rounds × (movement count + 1) × (work_seconds + rest_seconds) + (rounds - 1) × between_round_rest_seconds. work_seconds must cover the longest single station. Estimate run at 30 seconds per 100 m, '
         + 'row at 24 seconds per 100 m, bike at its seconds value or 20 seconds per 100 m, squat/hinge/pull at '
-        + '4 seconds per rep and push/core at 3 seconds per rep. Keep the full intervals formula within 2,100 seconds.\n'
+        + '4 seconds per rep and push/core at 3 seconds per rep. Keep the full intervals formula between 1,980 and 2,220 seconds inclusive.\n'
         + 'Reference workouts (difficulty only):\n- ' + '\n- '.join(REFERENCE_WORKOUTS) + '\n'
         + 'Eligible past Fitness workout sections, supplied separately by day:\n'
         + json.dumps(source_payload, ensure_ascii=False)
@@ -654,13 +665,34 @@ def render(plan):
         if day['kind'] == 'fitness':
             cardio = day['cardio']
             amount = f"{cardio['amount']} {cardio['unit']}"
-            lines.extend(['AM · 45 minutes total · 5 warm-up + 35 main + 5 cooldown',
-                          day['format_label'], f"Each round includes {amount} {cardio['mode']}."])
-            for movement in day['movements']:
-                line = f"- {movement['reps']} {movement['name']}"
-                if movement['hard'] and movement.get('swap'):
-                    line += f" (easier swap: {movement['swap']})"
-                lines.append(line)
+            if day['format_type'] == 'intervals':
+                main_seconds = interval_duration_seconds(day)
+                warmup = day['warmup_minutes']
+                cooldown = day['cooldown_minutes']
+                total_seconds = main_seconds + 60 * (warmup + cooldown)
+                lines.append(f"AM · {_duration(total_seconds)} total · {warmup} minutes warm-up + {_duration(main_seconds)} main + {cooldown} minutes cooldown")
+                work, rest = day['work_seconds'], day['rest_seconds']
+                lines.append(f"{day['rounds']} complete rounds · {work} seconds work and {rest} seconds station rest per station")
+                lines.append(f"1. {amount} {cardio['mode']} · {work} seconds work, then {rest} seconds rest")
+                for index, movement in enumerate(day['movements'], 2):
+                    line = f"{index}. {movement['reps']} {movement['name']} · {work} seconds work, then {rest} seconds rest"
+                    if movement['hard'] and movement.get('swap'):
+                        line += f" (easier swap: {movement['swap']})"
+                    lines.append(line)
+                lines.append('Complete each cardio or rep target within its work window; rest for the remainder if finished early. Stop when the timer expires if unfinished, with no carried-over reps.')
+                between = day.get('between_round_rest_seconds') or 0
+                if between:
+                    lines.append(f'{between} seconds extra rest between rounds, additional to station rest; skip it after the final round.')
+                else:
+                    lines.append('No extra rest between rounds; station rest still follows every station, including the final station.')
+            else:
+                lines.extend(['AM · 45 minutes total · 5 warm-up + 35 main + 5 cooldown',
+                              day['format_label'], f"Each round includes {amount} {cardio['mode']}."])
+                for movement in day['movements']:
+                    line = f"- {movement['reps']} {movement['name']}"
+                    if movement['hard'] and movement.get('swap'):
+                        line += f" (easier swap: {movement['swap']})"
+                    lines.append(line)
             lines.extend([day['effort'], day['warmup'], day['cooldown']])
             for source in day['sources']:
                 lines.append(f"Source: {source['source_date']} · {source['source_name']} · {source['section']}")
